@@ -56,7 +56,7 @@ export default async function ProductsPage() {
       orderBy: [{ date: "desc" }, { createdAt: "desc" }],
       take: 25,
       include: {
-        product: { select: { name: true } },
+        product: { select: { name: true, unit: true } },
         supplier: { select: { name: true } },
       },
     }),
@@ -65,7 +65,7 @@ export default async function ProductsPage() {
       orderBy: [{ date: "desc" }, { createdAt: "desc" }],
       take: 25,
       include: {
-        product: { select: { name: true } },
+        product: { select: { name: true, unit: true } },
       },
     }),
   ]);
@@ -83,6 +83,7 @@ export default async function ProductsPage() {
   const summaries: ProductSummary[] = products.map((p) => ({
     id: p.id,
     name: p.name,
+    unit: p.unit,
     categoryId: p.categoryId,
     categoryName: p.category?.name ?? null,
     defaultCostPrice: p.defaultCostPrice,
@@ -102,6 +103,7 @@ export default async function ProductsPage() {
       kind: "STOCK_IN" as const,
       date: si.date,
       productName: si.product.name,
+      unit: si.product.unit,
       quantity: si.quantity,
       unitCost: si.unitCost,
       totalCost: si.totalCost,
@@ -113,6 +115,7 @@ export default async function ProductsPage() {
       kind: "ADJUSTMENT" as const,
       date: adj.date,
       productName: adj.product.name,
+      unit: adj.product.unit,
       quantity: adj.quantity,
       reason: adj.reason,
       note: adj.note,

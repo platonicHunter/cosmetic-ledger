@@ -27,11 +27,13 @@ import {
   Calendar,
   Loader2,
   X,
+  AlertCircle,
 } from "lucide-react";
 
 export type SellableProduct = {
   id: string;
   name: string;
+  unit?: string;
   defaultCostPrice: number;
   defaultSellPrice: number;
   currentStock: number;
@@ -55,6 +57,7 @@ export type SaleOrderRow = {
     id: string;
     productId: string;
     productName: string;
+    unit?: string;
     quantity: number;
     unitCost: number;
     unitPrice: number;
@@ -87,9 +90,7 @@ export default function SalesClient({
   todayISO: string;
 }) {
   const [search, setSearch] = useState("");
-  const [dateFilter, setDateFilter] = useState<"ALL" | "TODAY" | "MONTH">(
-    "MONTH",
-  );
+  const [dateFilter, setDateFilter] = useState<"ALL" | "TODAY" | "MONTH">("MONTH");
   const [isPending, startTransition] = useTransition();
 
   // New Sale POS Drawer
@@ -97,11 +98,8 @@ export default function SalesClient({
   const [orderDate, setOrderDate] = useState(todayISO);
   const [selectedCustomerId, setSelectedCustomerId] = useState("");
   const [newCustomerName, setNewCustomerName] = useState("");
-  const [paymentMethod, setPaymentMethod] =
-    useState<PaymentMethodValue>("CASH");
-  const [paidMode, setPaidMode] = useState<"FULL" | "PARTIAL" | "UNPAID">(
-    "FULL",
-  );
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethodValue>("CASH");
+  const [paidMode, setPaidMode] = useState<"FULL" | "PARTIAL" | "UNPAID">("FULL");
   const [partialPaidInput, setPartialPaidInput] = useState("");
   const [discount, setDiscount] = useState("0");
   const [note, setNote] = useState("");
@@ -117,7 +115,7 @@ export default function SalesClient({
       const q = search.trim().toLowerCase();
       const matchCustomer = o.customerName.toLowerCase().includes(q);
       const matchItem = o.items.some((it) =>
-        it.productName.toLowerCase().includes(q),
+        it.productName.toLowerCase().includes(q)
       );
       return matchCustomer || matchItem;
     }
@@ -132,7 +130,10 @@ export default function SalesClient({
     id: p.id,
     label: p.name,
     sublabel: `Sell: ${formatMMK(p.defaultSellPrice)}`,
-    badge: `Stock: ${p.currentStock}`,
+    badge:
+      p.currentStock <= 0
+        ? `Out of stock (0 ${p.unit || "pcs"})`
+        : `Stock: ${p.currentStock} ${p.unit || "pcs"}`,
   }));
 
   const customerOptions = customers.map((c) => ({
@@ -142,7 +143,8 @@ export default function SalesClient({
   }));
 
   function openNewSale() {
-    const first = products[0];
+    const firstAvailable =
+      products.find((p) => p.currentStock > 0) ?? products[0];
     setOrderDate(todayISO);
     setSelectedCustomerId("");
     setNewCustomerName("");
@@ -152,37 +154,38 @@ export default function SalesClient({
     setDiscount("0");
     setNote("");
     setLines(
-      first
+      firstAvailable
         ? [
             {
               key: crypto.randomUUID(),
-              productId: first.id,
+              productId: firstAvailable.id,
               quantity: "1",
-              unitPrice: String(first.defaultSellPrice),
+              unitPrice: String(firstAvailable.defaultSellPrice),
             },
           ]
-        : [],
+        : []
     );
     setPosOpen(true);
   }
 
   function addLine() {
-    const first = products[0];
-    if (!first) return;
+    const firstAvailable =
+      products.find((p) => p.currentStock > 0) ?? products[0];
+    if (!firstAvailable) return;
     setLines((prev) => [
       ...prev,
       {
         key: crypto.randomUUID(),
-        productId: first.id,
+        productId: firstAvailable.id,
         quantity: "1",
-        unitPrice: String(first.defaultSellPrice),
+        unitPrice: String(firstAvailable.defaultSellPrice),
       },
     ]);
   }
 
   function updateLine(key: string, patch: Partial<CartLine>) {
     setLines((prev) =>
-      prev.map((line) => (line.key === key ? { ...line, ...patch } : line)),
+      prev.map((line) => (line.key === key ? { ...line, ...patch } : line))
     );
   }
 
@@ -190,8 +193,18 @@ export default function SalesClient({
     setLines((prev) => prev.filter((line) => line.key !== key));
   }
 
-  // Live Cart Calculations
+  // Live Cart Calculations & Stock Aggregation
   const productMap = new Map(products.map((p) => [p.id, p]));
+  const requestedByProduct = new Map<string, number>();
+
+  for (const line of lines) {
+    const qty = Math.max(0, Number(line.quantity) || 0);
+    requestedByProduct.set(
+      line.productId,
+      (requestedByProduct.get(line.productId) ?? 0) + qty
+    );
+  }
+
   const cartSubtotal = lines.reduce((sum, line) => {
     const qty = Math.max(0, Number(line.quantity) || 0);
     const price = Math.max(0, Number(line.unitPrice) || 0);
@@ -204,10 +217,7 @@ export default function SalesClient({
     return sum + qty * (prod?.defaultCostPrice ?? 0);
   }, 0);
 
-  const cartDiscount = Math.min(
-    cartSubtotal,
-    Math.max(0, Number(discount) || 0),
-  );
+  const cartDiscount = Math.min(cartSubtotal, Math.max(0, Number(discount) || 0));
   const cartGrandTotal = Math.max(0, cartSubtotal - cartDiscount);
   const cartEstimatedProfit = cartGrandTotal - cartCost;
 
@@ -215,15 +225,35 @@ export default function SalesClient({
     paidMode === "FULL"
       ? cartGrandTotal
       : paidMode === "UNPAID"
-        ? 0
-        : Math.min(cartGrandTotal, Math.max(0, Number(partialPaidInput) || 0));
+      ? 0
+      : Math.min(cartGrandTotal, Math.max(0, Number(partialPaidInput) || 0));
   const computedDue = Math.max(0, cartGrandTotal - computedPaidNow);
 
   function handleSaveSale(e: React.FormEvent) {
     e.preventDefault();
+
+    // Check stock availability before submitting
+    for (const [pid, reqQty] of requestedByProduct.entries()) {
+      const prod = productMap.get(pid);
+      if (!prod) continue;
+      const unitLabel = prod.unit || "pcs";
+      if (prod.currentStock <= 0) {
+        toast.error(
+          `"${prod.name}" တွင် လက်ကျန် Stock မရှိတော့ပါ (0 ${unitLabel})`
+        );
+        return;
+      }
+      if (reqQty > prod.currentStock) {
+        toast.error(
+          `"${prod.name}" လက်ကျန်မလုံလောက်ပါ (လက်ကျန် ${prod.currentStock} ${unitLabel} သာရှိသည်)`
+        );
+        return;
+      }
+    }
+
     if (computedDue > 0 && !selectedCustomerId && !newCustomerName.trim()) {
       toast.error(
-        "Please select or enter a customer name for unpaid/partial sales",
+        "Please select or enter a customer name for unpaid/partial sales"
       );
       return;
     }
@@ -253,7 +283,7 @@ export default function SalesClient({
         toast.success(
           computedDue > 0
             ? `Sale saved • Balance due: ${formatMMK(computedDue)}`
-            : "Sale recorded and profit updated",
+            : "Sale recorded and profit updated"
         );
       }
     });
@@ -346,7 +376,7 @@ export default function SalesClient({
         </div>
 
         <div className="relative flex-1 sm:max-w-xs">
-          <Search className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -361,7 +391,7 @@ export default function SalesClient({
         {filteredOrders.length === 0 ? (
           <Card className="bg-[#171B2B] border-[#2C334D] rounded-3xl">
             <CardContent className="p-8 text-center space-y-2">
-              <ShoppingBag className="w-8 h-8 text-slate-500 mx-auto" />
+              <ShoppingBag className="w-8 h-8 text-rose-400 mx-auto" />
               <p className="text-sm text-slate-400">
                 No sales records found for this period.
               </p>
@@ -370,10 +400,7 @@ export default function SalesClient({
         ) : (
           filteredOrders.map((order) => {
             const payMeta = getPaymentMethodMeta(order.paymentMethod);
-            const balanceDue = Math.max(
-              0,
-              order.totalAmount - order.paidAmount,
-            );
+            const balanceDue = Math.max(0, order.totalAmount - order.paidAmount);
 
             return (
               <Card
@@ -402,8 +429,8 @@ export default function SalesClient({
                           order.status === "PAID"
                             ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/35"
                             : order.status === "PARTIAL"
-                              ? "bg-amber-500/15 text-amber-300 border-amber-500/35"
-                              : "bg-rose-500/15 text-rose-300 border-rose-500/35"
+                            ? "bg-amber-500/15 text-amber-300 border-amber-500/35"
+                            : "bg-rose-500/15 text-rose-300 border-rose-500/35"
                         }`}
                       >
                         {order.status}
@@ -450,7 +477,7 @@ export default function SalesClient({
                         onClick={() => {
                           if (
                             !confirm(
-                              "Void this sale and restore product stock?",
+                              "Void this sale and restore product stock?"
                             )
                           )
                             return;
@@ -460,7 +487,7 @@ export default function SalesClient({
                             else toast.success("Sale voided");
                           });
                         }}
-                        className="h-9 w-9 rounded-xl text-slate-400 hover:text-rose-400 hover:bg-rose-500/15"
+                        className="h-9 w-9 rounded-xl text-slate-300 hover:text-rose-400 hover:bg-rose-500/15"
                         title="Delete Sale"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -481,7 +508,7 @@ export default function SalesClient({
                           <span className="text-slate-200 truncate">
                             {it.productName}{" "}
                             <span className="font-mono text-slate-400">
-                              ×{it.quantity}
+                              ×{it.quantity} {it.unit || "pcs"}
                             </span>
                           </span>
                           <div className="flex items-center gap-3 shrink-0 font-mono">
@@ -519,8 +546,8 @@ export default function SalesClient({
       >
         {products.length === 0 ? (
           <p className="text-sm text-slate-400 py-4">
-            Please add at least one product in the Products page before
-            recording a sale.
+            Please add at least one product in the Products page before recording
+            a sale.
           </p>
         ) : (
           <form onSubmit={handleSaveSale} className="space-y-4">
@@ -582,11 +609,21 @@ export default function SalesClient({
                 const lineProfit = prod
                   ? (price - prod.defaultCostPrice) * qty
                   : 0;
+                const totalReq = requestedByProduct.get(line.productId) ?? 0;
+                const unitLabel = prod?.unit || "pcs";
+                const isOutOfStock = prod ? prod.currentStock <= 0 : false;
+                const isOverStock = prod
+                  ? !isOutOfStock && totalReq > prod.currentStock
+                  : false;
 
                 return (
                   <div
                     key={line.key}
-                    className="p-3 rounded-2xl bg-[#0E111B] border border-[#282F47] space-y-2.5"
+                    className={`p-3 rounded-2xl bg-[#0E111B] border space-y-2.5 ${
+                      isOutOfStock || isOverStock
+                        ? "border-rose-500/60"
+                        : "border-[#282F47]"
+                    }`}
                   >
                     <div className="flex items-center gap-2">
                       <div className="flex-1">
@@ -595,6 +632,11 @@ export default function SalesClient({
                           value={line.productId}
                           onChange={(id) => {
                             const selected = productMap.get(id);
+                            if (selected && selected.currentStock <= 0) {
+                              toast.error(
+                                `"${selected.name}" တွင် လက်ကျန် Stock မရှိတော့ပါ (0 ${selected.unit || "pcs"})`
+                              );
+                            }
                             updateLine(line.key, {
                               productId: id,
                               unitPrice: selected
@@ -617,19 +659,37 @@ export default function SalesClient({
                       )}
                     </div>
 
+                    {(isOutOfStock || isOverStock) && prod && (
+                      <div className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/15 border border-rose-500/35 text-xs font-medium text-rose-300">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0 text-rose-400" />
+                        <span>
+                          {isOutOfStock
+                            ? `လက်ကျန် Stock မရှိတော့ပါ (0 ${unitLabel})`
+                            : `လက်ကျန် Stock မလုံလောက်ပါ (လက်ကျန် ${prod.currentStock} ${unitLabel} သာရှိသည်)`}
+                        </span>
+                      </div>
+                    )}
+
                     <div className="grid grid-cols-2 gap-2.5">
                       <div>
                         <span className="block text-[11px] text-slate-400 mb-1">
-                          Quantity
+                          Quantity ({unitLabel})
                         </span>
                         <Input
                           type="number"
                           required
                           min={1}
                           value={line.quantity}
-                          onChange={(e) =>
-                            updateLine(line.key, { quantity: e.target.value })
-                          }
+                          onChange={(e) => {
+                            const nextVal = e.target.value;
+                            const num = Number(nextVal) || 0;
+                            if (prod && prod.currentStock > 0 && num > prod.currentStock) {
+                              toast.warning(
+                                `"${prod.name}" လက်ကျန် ${prod.currentStock} ${unitLabel} သာရှိပါသည်`
+                              );
+                            }
+                            updateLine(line.key, { quantity: nextVal });
+                          }}
                           className="rounded-xl bg-[#171B2B] border-[#2B324B] font-mono text-slate-100"
                         />
                       </div>
@@ -654,9 +714,15 @@ export default function SalesClient({
                     {prod && (
                       <div className="flex items-center justify-between text-[11px] pt-1 border-t border-[#1D2234]">
                         <span className="text-slate-400">
-                          Unit Cost:{" "}
-                          <span className="font-mono text-slate-300">
-                            {formatMMK(prod.defaultCostPrice)}
+                          Available:{" "}
+                          <span
+                            className={`font-mono font-semibold ${
+                              prod.currentStock <= 0
+                                ? "text-rose-400"
+                                : "text-slate-200"
+                            }`}
+                          >
+                            {prod.currentStock} {unitLabel}
                           </span>
                         </span>
                         <span

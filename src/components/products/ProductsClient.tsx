@@ -16,6 +16,7 @@ import DatePicker from "@/components/shared/DatePicker";
 import EntityCombobox from "@/components/shared/EntityCombobox";
 import {
   ADJUSTMENT_REASONS,
+  PRODUCT_UNITS,
   formatMMK,
   type AdjustmentReasonValue,
 } from "@/lib/constants";
@@ -44,6 +45,7 @@ export type CategoryOption = {
 export type ProductSummary = {
   id: string;
   name: string;
+  unit: string;
   categoryId: string | null;
   categoryName: string | null;
   defaultCostPrice: number;
@@ -59,6 +61,7 @@ export type StockMovementLog = {
   kind: "STOCK_IN" | "ADJUSTMENT";
   date: string;
   productName: string;
+  unit: string;
   quantity: number;
   unitCost?: number;
   totalCost?: number;
@@ -87,19 +90,16 @@ export default function ProductsClient({
   todayISO: string;
 }) {
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<"ACTIVE" | "LOW_STOCK" | "ARCHIVED">(
-    "ACTIVE",
-  );
+  const [filter, setFilter] = useState<"ACTIVE" | "LOW_STOCK" | "ARCHIVED">("ACTIVE");
   const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
   const [tab, setTab] = useState<"CATALOG" | "HISTORY">("CATALOG");
   const [isPending, startTransition] = useTransition();
 
   // Add / Edit Product Drawer
   const [productDrawerOpen, setProductDrawerOpen] = useState(false);
-  const [editingProduct, setEditingProduct] = useState<ProductSummary | null>(
-    null,
-  );
+  const [editingProduct, setEditingProduct] = useState<ProductSummary | null>(null);
   const [pName, setPName] = useState("");
+  const [pUnit, setPUnit] = useState("pcs");
   const [pCategoryId, setPCategoryId] = useState("");
   const [pDate, setPDate] = useState(todayISO);
   const [pCost, setPCost] = useState("");
@@ -127,15 +127,15 @@ export default function ProductsClient({
 
   const activeProducts = products.filter((p) => !p.isArchived);
   const lowStockCount = activeProducts.filter(
-    (p) => p.currentStock <= p.minStock,
+    (p) => p.currentStock <= p.minStock
   ).length;
   const totalStockUnits = activeProducts.reduce(
     (sum, p) => sum + Math.max(0, p.currentStock),
-    0,
+    0
   );
   const totalStockValue = activeProducts.reduce(
     (sum, p) => sum + Math.max(0, p.currentStock) * p.defaultCostPrice,
-    0,
+    0
   );
 
   const visibleProducts = products.filter((p) => {
@@ -165,7 +165,7 @@ export default function ProductsClient({
     id: p.id,
     label: p.name,
     sublabel: p.categoryName || `Cost: ${formatMMK(p.defaultCostPrice)}`,
-    badge: `Stock: ${p.currentStock}`,
+    badge: `Stock: ${p.currentStock} ${p.unit}`,
   }));
 
   const supplierOptions = suppliers.map((s) => ({
@@ -174,9 +174,13 @@ export default function ProductsClient({
     sublabel: s.phone || undefined,
   }));
 
+  const selectedSiProduct = activeProducts.find((p) => p.id === siProductId);
+  const selectedAdjProduct = activeProducts.find((p) => p.id === adjProductId);
+
   function openNewProduct() {
     setEditingProduct(null);
     setPName("");
+    setPUnit("pcs");
     setPCategoryId(categories[0]?.id ?? "");
     setPDate(todayISO);
     setPCost("");
@@ -189,6 +193,7 @@ export default function ProductsClient({
   function openEditProduct(p: ProductSummary) {
     setEditingProduct(p);
     setPName(p.name);
+    setPUnit(p.unit || "pcs");
     setPCategoryId(p.categoryId ?? "");
     setPCost(String(p.defaultCostPrice));
     setPSell(String(p.defaultSellPrice));
@@ -222,6 +227,7 @@ export default function ProductsClient({
     startTransition(async () => {
       const payload = {
         name: pName,
+        unit: pUnit.trim() || "pcs",
         categoryId: pCategoryId || undefined,
         defaultCostPrice: Number(pCost),
         defaultSellPrice: Number(pSell),
@@ -242,7 +248,7 @@ export default function ProductsClient({
         toast.success(
           editingProduct
             ? "Product updated successfully"
-            : "Product created successfully",
+            : "Product created successfully"
         );
       }
     });
@@ -342,7 +348,7 @@ export default function ProductsClient({
             <p className="text-lg sm:text-xl font-bold text-white mt-0.5">
               {activeProducts.length}{" "}
               <span className="text-xs font-normal text-slate-400">
-                ({totalStockUnits} pcs)
+                ({totalStockUnits} items)
               </span>
             </p>
           </div>
@@ -442,8 +448,8 @@ export default function ProductsClient({
                 {f === "ACTIVE"
                   ? "Active"
                   : f === "LOW_STOCK"
-                    ? "Low Stock"
-                    : "Archived"}
+                  ? "Low Stock"
+                  : "Archived"}
               </button>
             ))}
           </div>
@@ -515,9 +521,7 @@ export default function ProductsClient({
                 >
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="font-bold text-base text-white">
-                        {p.name}
-                      </h3>
+                      <h3 className="font-bold text-base text-white">{p.name}</h3>
                       {p.categoryName && (
                         <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/35">
                           {p.categoryName}
@@ -528,15 +532,15 @@ export default function ProductsClient({
                           p.currentStock <= 0
                             ? "bg-rose-500/15 text-rose-300 border-rose-500/40"
                             : isLow
-                              ? "bg-amber-500/15 text-amber-300 border-amber-500/40"
-                              : "bg-emerald-500/15 text-emerald-300 border-emerald-500/40"
+                            ? "bg-amber-500/15 text-amber-300 border-amber-500/40"
+                            : "bg-emerald-500/15 text-emerald-300 border-emerald-500/40"
                         }`}
                       >
-                        Stock: {p.currentStock}
+                        Stock: {p.currentStock} {p.unit}
                       </span>
                       {isLow && (
                         <span className="text-[11px] font-semibold text-amber-300">
-                          (Min: {p.minStock})
+                          (Min: {p.minStock} {p.unit})
                         </span>
                       )}
                     </div>
@@ -547,13 +551,13 @@ export default function ProductsClient({
                         {formatDateShort(p.createdAt)}
                       </span>
                       <span>
-                        Cost:{" "}
+                        Cost / {p.unit}:{" "}
                         <strong className="font-mono text-slate-200">
                           {formatMMK(p.defaultCostPrice)}
                         </strong>
                       </span>
                       <span>
-                        Sell:{" "}
+                        Sell / {p.unit}:{" "}
                         <strong className="font-mono text-slate-200">
                           {formatMMK(p.defaultSellPrice)}
                         </strong>
@@ -562,9 +566,7 @@ export default function ProductsClient({
                         Margin:{" "}
                         <strong
                           className={`font-mono ${
-                            unitProfit >= 0
-                              ? "text-emerald-400"
-                              : "text-rose-400"
+                            unitProfit >= 0 ? "text-emerald-400" : "text-rose-400"
                           }`}
                         >
                           {unitProfit >= 0 ? "+" : ""}
@@ -614,14 +616,12 @@ export default function ProductsClient({
                             toast.success(
                               p.isArchived
                                 ? "Product restored"
-                                : "Product archived",
+                                : "Product archived"
                             );
                         })
                       }
                       className="p-2 rounded-xl bg-[#0F121D] hover:bg-[#232940] text-slate-300 hover:text-amber-300 border border-[#2C334D] transition-colors"
-                      title={
-                        p.isArchived ? "Restore Product" : "Archive Product"
-                      }
+                      title={p.isArchived ? "Restore Product" : "Archive Product"}
                     >
                       {p.isArchived ? (
                         <RotateCcw className="w-3.5 h-3.5" />
@@ -671,7 +671,8 @@ export default function ProductsClient({
                         log.quantity >= 0 ? "text-emerald-400" : "text-rose-400"
                       }`}
                     >
-                      {log.quantity >= 0 ? `+${log.quantity}` : log.quantity}
+                      {log.quantity >= 0 ? `+${log.quantity}` : log.quantity}{" "}
+                      {log.unit}
                     </span>
                   </div>
                   <p className="text-xs text-slate-400 flex flex-wrap items-center gap-1.5">
@@ -715,21 +716,43 @@ export default function ProductsClient({
         open={productDrawerOpen}
         onClose={() => setProductDrawerOpen(false)}
         title={editingProduct ? "Edit Product" : "Add New Product"}
-        subtitle="Select category, default cost/sell price, and low-stock threshold"
+        subtitle="Set product name, unit (pcs/box/bottle), category, and prices"
       >
         <form onSubmit={handleSaveProduct} className="space-y-4">
-          <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-              Product Name &amp; Variant / Shade
-            </label>
-            <input
-              type="text"
-              required
-              placeholder="e.g. Matte Velvet Lip Tint #03"
-              value={pName}
-              onChange={(e) => setPName(e.target.value)}
-              className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100 focus:outline-none focus:border-rose-500"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                Product Name &amp; Shade
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="e.g. Matte Velvet Lip Tint #03"
+                value={pName}
+                onChange={(e) => setPName(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100 focus:outline-none focus:border-rose-500"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                Unit (ရေတွက်ပုံ)
+              </label>
+              <input
+                type="text"
+                list="product-unit-options"
+                required
+                placeholder="pcs / box / ဗူး"
+                value={pUnit}
+                onChange={(e) => setPUnit(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100 focus:outline-none focus:border-rose-500"
+              />
+              <datalist id="product-unit-options">
+                {PRODUCT_UNITS.map((u) => (
+                  <option key={u} value={u} />
+                ))}
+              </datalist>
+            </div>
           </div>
 
           <div
@@ -768,7 +791,7 @@ export default function ProductsClient({
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Cost Price (MMK)
+                Cost Price / {pUnit || "unit"}
               </label>
               <input
                 type="number"
@@ -783,7 +806,7 @@ export default function ProductsClient({
 
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Sell Price (MMK)
+                Sell Price / {pUnit || "unit"}
               </label>
               <input
                 type="number"
@@ -800,7 +823,7 @@ export default function ProductsClient({
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Low Stock Alert At
+                Low Stock Alert ({pUnit || "unit"})
               </label>
               <input
                 type="number"
@@ -815,7 +838,7 @@ export default function ProductsClient({
             {!editingProduct && (
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  Opening Stock Qty
+                  Opening Stock ({pUnit || "unit"})
                 </label>
                 <input
                   type="number"
@@ -885,7 +908,7 @@ export default function ProductsClient({
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Quantity
+                Quantity ({selectedSiProduct?.unit || "pcs"})
               </label>
               <input
                 type="number"
@@ -926,9 +949,7 @@ export default function ProductsClient({
               onChange={(e) => setSiUpdateCost(e.target.checked)}
               className="rounded border-[#2B324B] bg-[#0E111B] text-rose-600"
             />
-            <span>
-              Update product&apos;s default cost price to this unit cost
-            </span>
+            <span>Update product&apos;s default cost price to this unit cost</span>
           </label>
 
           <input
@@ -979,9 +1000,7 @@ export default function ProductsClient({
             </label>
             <select
               value={adjReason}
-              onChange={(e) =>
-                setAdjReason(e.target.value as AdjustmentReasonValue)
-              }
+              onChange={(e) => setAdjReason(e.target.value as AdjustmentReasonValue)}
               className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100 focus:outline-none focus:border-rose-500"
             >
               {ADJUSTMENT_REASONS.map((r) => (
@@ -1002,7 +1021,7 @@ export default function ProductsClient({
 
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Quantity
+                Quantity ({selectedAdjProduct?.unit || "pcs"})
               </label>
               <input
                 type="number"

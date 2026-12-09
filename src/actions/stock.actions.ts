@@ -16,6 +16,7 @@ async function requireUser() {
 const productSchema = z.object({
   name: z.string().trim().min(1, "Product name is required"),
   categoryId: z.string().trim().optional(),
+  unit: z.string().trim().min(1, "Unit is required").default("pcs"),
   date: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date")
@@ -56,6 +57,7 @@ export async function createProductAction(
         userId: user.id,
         categoryId: parsed.data.categoryId || null,
         name: parsed.data.name,
+        unit: parsed.data.unit || "pcs",
         defaultCostPrice: parsed.data.defaultCostPrice,
         defaultSellPrice: parsed.data.defaultSellPrice,
         minStock: parsed.data.minStock,
@@ -78,6 +80,7 @@ export async function createProductAction(
   });
 
   revalidatePath("/products");
+  revalidatePath("/sales");
   revalidatePath("/");
   return { success: true };
 }
@@ -115,6 +118,7 @@ export async function updateProductAction(
     data: {
       name: parsed.data.name,
       categoryId: parsed.data.categoryId || null,
+      unit: parsed.data.unit || "pcs",
       defaultCostPrice: parsed.data.defaultCostPrice,
       defaultSellPrice: parsed.data.defaultSellPrice,
       minStock: parsed.data.minStock,
@@ -122,6 +126,8 @@ export async function updateProductAction(
   });
 
   revalidatePath("/products");
+  revalidatePath("/sales");
+  revalidatePath("/");
   return { success: true };
 }
 
