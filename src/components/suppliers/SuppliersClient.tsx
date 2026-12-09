@@ -1,0 +1,457 @@
+"use client";
+
+import Link from "next/link";
+import { useState, useTransition } from "react";
+import {
+  createSupplierAction,
+  createSupplierPaymentAction,
+  toggleArchiveSupplierAction,
+} from "@/actions/supplier.actions";
+import BottomDrawer from "@/components/shared/BottomDrawer";
+import PaymentMethodPicker from "@/components/shared/PaymentMethodPicker";
+import { formatMMK, type PaymentMethodValue } from "@/lib/constants";
+import {
+  Truck,
+  Plus,
+  Search,
+  Phone,
+  ArrowUpRight,
+  Wallet,
+  Archive,
+  RotateCcw,
+} from "lucide-react";
+
+export type SupplierSummary = {
+  id: string;
+  name: string;
+  phone: string | null;
+  openingBalance: number;
+  note: string | null;
+  isArchived: boolean;
+  totalPurchased: number;
+  totalPaid: number;
+  balanceDue: number;
+};
+
+export default function SuppliersClient({
+  suppliers,
+  todayISO,
+}: {
+  suppliers: SupplierSummary[];
+  todayISO: string;
+}) {
+  const [search, setSearch] = useState("");
+  const [showArchived, setShowArchived] = useState(false);
+  const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [isPending, startTransition] = useTransition();
+
+  // Create Supplier Drawer
+  const [addOpen, setAddOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [openingBalance, setOpeningBalance] = useState("0");
+  const [note, setNote] = useState("");
+
+  // Quick Pay Supplier Drawer
+  const [payTarget, setPayTarget] = useState<SupplierSummary | null>(null);
+  const [payDate, setPayDate] = useState(todayISO);
+  const [payAmount, setPayAmount] = useState("");
+  const [payMethod, setPayMethod] = useState<PaymentMethodValue>("CASH");
+  const [payNote, setPayNote] = useState("");
+
+  const activeSuppliers = suppliers.filter((s) => !s.isArchived);
+  const totalPayable = activeSuppliers.reduce(
+    (sum, s) => sum + Math.max(0, s.balanceDue),
+    0
+  );
+
+  const visible = suppliers.filter((s) => {
+    if (!showArchived && s.isArchived) return false;
+    if (showArchived && !s.isArchived) return false;
+    if (search.trim()) {
+      const q = search.trim().toLowerCase();
+      return (
+        s.name.toLowerCase().includes(q) ||
+        (s.phone && s.phone.toLowerCase().includes(q))
+      );
+    }
+    return true;
+  });
+
+  function handleCreate(e: React.FormEvent) {
+    e.preventDefault();
+    setMsg(null);
+    startTransition(async () => {
+      const res = await createSupplierAction({
+        name,
+        phone,
+        openingBalance: Number(openingBalance || 0),
+        note,
+      });
+      if (res?.error) {
+        setMsg({ type: "err", text: res.error });
+      } else {
+        setAddOpen(false);
+        setName("");
+        setPhone("");
+        setOpeningBalance("0");
+        setNote("");
+        setMsg({ type: "ok", text: "Supplier added successfully" });
+      }
+    });
+  }
+
+  function handlePay(e: React.FormEvent) {
+    e.preventDefault();
+    if (!payTarget) return;
+    setMsg(null);
+    startTransition(async () => {
+      const res = await createSupplierPaymentAction({
+        supplierId: payTarget.id,
+        date: payDate,
+        amount: Number(payAmount),
+        paymentMethod: payMethod,
+        note: payNote,
+      });
+      if (res?.error) {
+        setMsg({ type: "err", text: res.error });
+      } else {
+        setPayTarget(null);
+        setPayAmount("");
+        setPayNote("");
+        setMsg({
+          type: "ok",
+          text: `Payment recorded for ${payTarget.name}`,
+        });
+      }
+    });
+  }
+
+  return (
+    <div className="max-w-5xl mx-auto space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-fade-up">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-white">
+            Suppliers
+          </h1>
+          <p className="text-sm text-slate-400 mt-0.5">
+            Track supplier purchase totals, payments, and remaining payable balances
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setAddOpen(true)}
+          className="px-4 py-2.5 text-xs font-semibold bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white border border-rose-400/30 rounded-2xl shadow-lg shadow-rose-950/50 inline-flex items-center gap-1.5 self-start sm:self-auto transition-all"
+        >
+          <Plus className="w-4 h-4" />
+          <span>New Supplier</span>
+        </button>
+      </div>
+
+      {/* Overview Cards */}
+      <div className="grid grid-cols-2 gap-3.5 animate-fade-up delay-75">
+        <div className="bg-[#171B2B] border border-[#2C334D] rounded-2xl p-4 flex items-center gap-3.5">
+          <div className="p-2.5 rounded-xl bg-[#0F121D] border border-[#282F47] text-slate-300 hidden sm:block">
+            <Truck className="w-5 h-5" />
+          </div>
+          <div>
+            <p className="text-xs text-slate-400">Active Suppliers</p>
+            <p className="text-xl font-bold text-white mt-0.5">
+              {activeSuppliers.length}
+            </p>
+          </div>
+        </div>
+
+        <div className="bg-[#171B2B] border border-[#2C334D] rounded-2xl p-4 flex items-center gap-3.5">
+          <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-400 hidden sm:block">
+            <Wallet className="w-5 h-5" />
+          </div>
+          <div>
+            <p className="text-xs text-slate-400">Total Payable Due</p>
+            <p className="font-mono text-lg sm:text-xl font-bold text-amber-300 mt-0.5">
+              {formatMMK(totalPayable)}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {msg && (
+        <div
+          className={`text-sm font-medium px-4 py-3 rounded-2xl animate-fade-in ${
+            msg.type === "ok"
+              ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/40"
+              : "bg-rose-500/15 text-rose-300 border border-rose-500/40 animate-shake"
+          }`}
+        >
+          {msg.text}
+        </div>
+      )}
+
+      {/* Search & Filter */}
+      <div className="flex flex-wrap items-center justify-between gap-3 animate-fade-up delay-150">
+        <div className="relative flex-1 sm:max-w-xs">
+          <Search className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search supplier name or phone..."
+            className="w-full pl-9 pr-3 py-2 bg-[#171B2B] border border-[#2C334D] rounded-xl text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-rose-500"
+          />
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setShowArchived((v) => !v)}
+          className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition-all ${
+            showArchived
+              ? "bg-rose-500/20 text-rose-300 border-rose-500/45"
+              : "bg-[#171B2B] text-slate-400 border-[#2C334D] hover:text-slate-200"
+          }`}
+        >
+          {showArchived ? "Showing Archived" : "Show Archived"}
+        </button>
+      </div>
+
+      {/* Supplier Cards */}
+      <div className="space-y-3 animate-fade-up delay-225">
+        {visible.length === 0 ? (
+          <div className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-8 text-center">
+            <p className="text-sm text-slate-400">No suppliers found.</p>
+          </div>
+        ) : (
+          visible.map((s) => (
+            <div
+              key={s.id}
+              className="bg-[#171B2B] hover:bg-[#1C2134] border border-[#2C334D] hover:border-rose-500/50 rounded-3xl p-4 sm:p-5 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+            >
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <Link
+                    href={`/suppliers/${s.id}`}
+                    className="font-bold text-base text-white hover:text-rose-300 inline-flex items-center gap-1 transition-colors"
+                  >
+                    <span>{s.name}</span>
+                    <ArrowUpRight className="w-4 h-4 text-slate-400" />
+                  </Link>
+                  <span
+                    className={`font-mono text-xs font-bold px-2.5 py-0.5 rounded-full border ${
+                      s.balanceDue > 0
+                        ? "bg-amber-500/15 text-amber-300 border-amber-500/40"
+                        : "bg-emerald-500/15 text-emerald-300 border-emerald-500/40"
+                    }`}
+                  >
+                    {s.balanceDue > 0
+                      ? `Due: ${formatMMK(s.balanceDue)}`
+                      : "Settled"}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400">
+                  {s.phone && (
+                    <span className="inline-flex items-center gap-1 font-mono">
+                      <Phone className="w-3 h-3" />
+                      {s.phone}
+                    </span>
+                  )}
+                  <span>
+                    Purchases:{" "}
+                    <strong className="font-mono text-slate-200">
+                      {formatMMK(s.totalPurchased)}
+                    </strong>
+                  </span>
+                  <span>
+                    Paid:{" "}
+                    <strong className="font-mono text-emerald-300">
+                      {formatMMK(s.totalPaid)}
+                    </strong>
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 self-end sm:self-auto">
+                {!s.isArchived && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPayTarget(s);
+                      setPayDate(todayISO);
+                      setPayAmount(s.balanceDue > 0 ? String(s.balanceDue) : "");
+                      setPayMethod("CASH");
+                      setPayNote("");
+                    }}
+                    className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/35 transition-colors"
+                  >
+                    Record Payment
+                  </button>
+                )}
+
+                <Link
+                  href={`/suppliers/${s.id}`}
+                  className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-[#0F121D] hover:bg-[#232940] text-slate-200 border border-[#2C334D] transition-colors"
+                >
+                  Ledger
+                </Link>
+
+                <button
+                  type="button"
+                  disabled={isPending}
+                  onClick={() =>
+                    startTransition(async () => {
+                      const res = await toggleArchiveSupplierAction(s.id);
+                      if (res?.error) setMsg({ type: "err", text: res.error });
+                    })
+                  }
+                  className="p-2 rounded-xl bg-[#0F121D] hover:bg-[#232940] text-slate-400 hover:text-amber-300 border border-[#2C334D] transition-colors"
+                  title={s.isArchived ? "Restore" : "Archive"}
+                >
+                  {s.isArchived ? (
+                    <RotateCcw className="w-3.5 h-3.5" />
+                  ) : (
+                    <Archive className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Add Supplier Drawer */}
+      <BottomDrawer
+        open={addOpen}
+        onClose={() => setAddOpen(false)}
+        title="Add New Supplier"
+        subtitle="Create a supplier profile and optional opening payable balance"
+      >
+        <form onSubmit={handleCreate} className="space-y-4">
+          <div>
+            <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+              Supplier / Distributor Name
+            </label>
+            <input
+              type="text"
+              required
+              placeholder="e.g. Sakura Beauty Wholesale"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100 focus:outline-none focus:border-rose-500"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                Phone Number
+              </label>
+              <input
+                type="text"
+                placeholder="09..."
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100 focus:outline-none focus:border-rose-500"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                Opening Balance (MMK)
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={openingBalance}
+                onChange={(e) => setOpeningBalance(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl font-mono text-sm text-slate-100 focus:outline-none focus:border-rose-500"
+              />
+            </div>
+          </div>
+
+          <input
+            type="text"
+            placeholder="Note (address, bank account, terms)"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100 focus:outline-none focus:border-rose-500"
+          />
+
+          <button
+            type="submit"
+            disabled={isPending}
+            className="w-full py-3 bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white font-semibold rounded-2xl transition-all"
+          >
+            Save Supplier
+          </button>
+        </form>
+      </BottomDrawer>
+
+      {/* Record Supplier Payment Drawer */}
+      <BottomDrawer
+        open={Boolean(payTarget)}
+        onClose={() => setPayTarget(null)}
+        title={payTarget ? `Pay Supplier — ${payTarget.name}` : ""}
+        subtitle={
+          payTarget
+            ? `Current payable balance: ${formatMMK(payTarget.balanceDue)}`
+            : ""
+        }
+      >
+        <form onSubmit={handlePay} className="space-y-4">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                Payment Date
+              </label>
+              <input
+                type="date"
+                required
+                value={payDate}
+                onChange={(e) => setPayDate(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-xs text-slate-100 focus:outline-none focus:border-rose-500"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                Amount (MMK)
+              </label>
+              <input
+                type="number"
+                required
+                min={1}
+                value={payAmount}
+                onChange={(e) => setPayAmount(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl font-mono text-sm text-slate-100 focus:outline-none focus:border-rose-500"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+              Payment Method
+            </label>
+            <PaymentMethodPicker value={payMethod} onChange={setPayMethod} />
+          </div>
+
+          <input
+            type="text"
+            placeholder="Reference / Transfer note (optional)"
+            value={payNote}
+            onChange={(e) => setPayNote(e.target.value)}
+            className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100 focus:outline-none focus:border-rose-500"
+          />
+
+          <button
+            type="submit"
+            disabled={isPending}
+            className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-2xl transition-all"
+          >
+            Save Supplier Payment
+          </button>
+        </form>
+      </BottomDrawer>
+    </div>
+  );
+}

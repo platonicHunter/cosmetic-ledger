@@ -1,9 +1,59 @@
-export default function PlaceholderPage() {
+import { redirect } from "next/navigation";
+import { getCurrentUser } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import { getTodayYangonISO } from "@/lib/date";
+import SuppliersClient, {
+  type SupplierSummary,
+} from "@/components/suppliers/SuppliersClient";
+
+export default async function SuppliersPage() {
+  const user = await getCurrentUser();
+  if (!user) redirect("/login");
+
+  const [suppliers, purchaseSums, paymentSums] = await Promise.all([
+    prisma.supplier.findMany({
+      where: { userId: user.id },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.stockIn.groupBy({
+      by: ["supplierId"],
+      where: { userId: user.id, deletedAt: null },
+      _sum: { totalCost: true },
+    }),
+    prisma.supplierPayment.groupBy({
+      by: ["supplierId"],
+      where: { userId: user.id, deletedAt: null },
+      _sum: { amount: true },
+    }),
+  ]);
+
+  const purchaseMap = new Map(
+    purchaseSums.map((p) => [p.supplierId, p._sum.totalCost ?? 0])
+  );
+  const paymentMap = new Map(
+    paymentSums.map((p) => [p.supplierId, p._sum.amount ?? 0])
+  );
+
+  const summaries: SupplierSummary[] = suppliers.map((s) => {
+    const totalPurchased = purchaseMap.get(s.id) ?? 0;
+    const totalPaid = paymentMap.get(s.id) ?? 0;
+    return {
+      id: s.id,
+      name: s.name,
+      phone: s.phone,
+      openingBalance: s.openingBalance,
+      note: s.note,
+      isArchived: s.isArchived,
+      totalPurchased,
+      totalPaid,
+      balanceDue: s.openingBalance + totalPurchased - totalPaid,
+    };
+  });
+
   return (
-    <div className="max-w-3xl mx-auto bg-white border border-slate-200 rounded-2xl p-5">
-      <p className="text-sm text-slate-600">
-        ဒီစာမျက်နှာကို Login နဲ့ Admin Dashboard စစ်ဆေးပြီးတာနဲ့ ဆက်ထည့်ပါမယ်။
-      </p>
-    </div>
+    <SuppliersClient
+      suppliers={summaries}
+      todayISO={getTodayYangonISO()}
+    />
   );
 }
