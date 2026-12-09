@@ -1,0 +1,245 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  USER
+}
+
+enum PaymentMethod {
+  CASH
+  KPAY
+  WAVEPAY
+  AYAPAY
+}
+
+enum PaymentStatus {
+  UNPAID
+  PARTIAL
+  PAID
+}
+
+enum AdjustmentReason {
+  OPENING_STOCK
+  DAMAGED
+  EXPIRED
+  SELF_USE
+  GIFT
+  RETURN_IN
+  RETURN_OUT
+}
+
+model User {
+  id               String            @id @default(cuid())
+  name             String
+  username         String            @unique
+  passwordHash     String
+  role             Role              @default(USER)
+  isActive         Boolean           @default(true)
+  createdAt        DateTime          @default(now())
+
+  suppliers        Supplier[]
+  products         Product[]
+  stockIns         StockIn[]
+  supplierPayments SupplierPayment[]
+  stockAdjustments StockAdjustment[]
+  customers        Customer[]
+  orders           Order[]
+  customerPayments CustomerPayment[]
+  expenses         Expense[]
+}
+
+model Supplier {
+  id             String            @id @default(cuid())
+  userId         String
+  user           User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name           String
+  phone          String?
+  openingBalance Int               @default(0)
+  note           String?
+  isArchived     Boolean           @default(false)
+  createdAt      DateTime          @default(now())
+
+  stockIns       StockIn[]
+  payments       SupplierPayment[]
+
+  @@unique([userId, name])
+  @@index([userId])
+}
+
+model Product {
+  id               String            @id @default(cuid())
+  userId           String
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name             String
+  defaultCostPrice Int
+  defaultSellPrice Int
+  minStock         Int               @default(2)
+  isArchived       Boolean           @default(false)
+  createdAt        DateTime          @default(now())
+
+  stockIns         StockIn[]
+  orderItems       OrderItem[]
+  adjustments      StockAdjustment[]
+
+  @@unique([userId, name])
+  @@index([userId])
+}
+
+model StockIn {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  supplierId String
+  supplier   Supplier  @relation(fields: [supplierId], references: [id])
+  productId  String
+  product    Product   @relation(fields: [productId], references: [id])
+  date       String
+  quantity   Int
+  unitCost   Int
+  totalCost  Int
+  note       String?
+  deletedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([userId, date])
+  @@index([supplierId])
+  @@index([productId])
+}
+
+model SupplierPayment {
+  id            String        @id @default(cuid())
+  userId        String
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  supplierId    String
+  supplier      Supplier      @relation(fields: [supplierId], references: [id])
+  date          String
+  amount        Int
+  paymentMethod PaymentMethod
+  note          String?
+  deletedAt     DateTime?
+  createdAt     DateTime      @default(now())
+
+  @@index([userId, supplierId])
+  @@index([userId, date])
+}
+
+model StockAdjustment {
+  id        String           @id @default(cuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product          @relation(fields: [productId], references: [id])
+  date      String
+  quantity  Int
+  reason    AdjustmentReason
+  note      String?
+  deletedAt DateTime?
+  createdAt DateTime         @default(now())
+
+  @@index([userId, productId])
+}
+
+model Customer {
+  id             String            @id @default(cuid())
+  userId         String
+  user           User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name           String
+  phone          String?
+  openingBalance Int               @default(0)
+  note           String?
+  isArchived     Boolean           @default(false)
+  createdAt      DateTime          @default(now())
+
+  orders         Order[]
+  payments       CustomerPayment[]
+
+  @@unique([userId, name])
+  @@index([userId])
+}
+
+model Order {
+  id            String            @id @default(cuid())
+  userId        String
+  user          User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  customerId    String
+  customer      Customer          @relation(fields: [customerId], references: [id])
+  orderDate     String
+  subtotal      Int
+  discount      Int               @default(0)
+  deliveryFee   Int               @default(0)
+  totalAmount   Int
+  paidAmount    Int               @default(0)
+  status        PaymentStatus     @default(UNPAID)
+  paymentMethod PaymentMethod?
+  paidDate      String?
+  note          String?
+  deletedAt     DateTime?
+  createdAt     DateTime          @default(now())
+
+  items         OrderItem[]
+  payments      CustomerPayment[]
+
+  @@index([userId, orderDate])
+  @@index([customerId])
+}
+
+model OrderItem {
+  id        String  @id @default(cuid())
+  orderId   String
+  order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product @relation(fields: [productId], references: [id])
+  quantity  Int
+  unitCost  Int
+  unitPrice Int
+  total     Int
+
+  @@index([orderId])
+  @@index([productId])
+}
+
+model CustomerPayment {
+  id            String        @id @default(cuid())
+  userId        String
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  customerId    String
+  customer      Customer      @relation(fields: [customerId], references: [id])
+  orderId       String?
+  order         Order?        @relation(fields: [orderId], references: [id])
+  date          String
+  amount        Int
+  paymentMethod PaymentMethod
+  note          String?
+  deletedAt     DateTime?
+  createdAt     DateTime      @default(now())
+
+  @@index([userId, customerId])
+  @@index([userId, date])
+}
+
+model Expense {
+  id            String        @id @default(cuid())
+  userId        String
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date          String
+  title         String
+  amount        Int
+  paymentMethod PaymentMethod
+  note          String?
+  deletedAt     DateTime?
+  createdAt     DateTime      @default(now())
+
+  @@index([userId, date])
+}
