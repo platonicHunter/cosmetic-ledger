@@ -90,14 +90,18 @@ export default function ProductsClient({
   todayISO: string;
 }) {
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<"ACTIVE" | "LOW_STOCK" | "ARCHIVED">("ACTIVE");
+  const [filter, setFilter] = useState<"ACTIVE" | "LOW_STOCK" | "ARCHIVED">(
+    "ACTIVE",
+  );
   const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
   const [tab, setTab] = useState<"CATALOG" | "HISTORY">("CATALOG");
   const [isPending, startTransition] = useTransition();
 
   // Add / Edit Product Drawer
   const [productDrawerOpen, setProductDrawerOpen] = useState(false);
-  const [editingProduct, setEditingProduct] = useState<ProductSummary | null>(null);
+  const [editingProduct, setEditingProduct] = useState<ProductSummary | null>(
+    null,
+  );
   const [pName, setPName] = useState("");
   const [pUnit, setPUnit] = useState("pcs");
   const [pCategoryId, setPCategoryId] = useState("");
@@ -127,15 +131,15 @@ export default function ProductsClient({
 
   const activeProducts = products.filter((p) => !p.isArchived);
   const lowStockCount = activeProducts.filter(
-    (p) => p.currentStock <= p.minStock
+    (p) => p.currentStock <= p.minStock,
   ).length;
   const totalStockUnits = activeProducts.reduce(
     (sum, p) => sum + Math.max(0, p.currentStock),
-    0
+    0,
   );
   const totalStockValue = activeProducts.reduce(
     (sum, p) => sum + Math.max(0, p.currentStock) * p.defaultCostPrice,
-    0
+    0,
   );
 
   const visibleProducts = products.filter((p) => {
@@ -248,7 +252,7 @@ export default function ProductsClient({
         toast.success(
           editingProduct
             ? "Product updated successfully"
-            : "Product created successfully"
+            : "Product created successfully",
         );
       }
     });
@@ -329,7 +333,7 @@ export default function ProductsClient({
           <button
             type="button"
             onClick={openNewProduct}
-            className="px-4 py-2.5 text-xs font-semibold bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white border border-rose-400/30 rounded-2xl shadow-lg shadow-rose-950/50 inline-flex items-center gap-1.5 transition-all"
+            className="px-4 py-2.5 text-xs font-semibold bg-linear-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white border border-rose-400/30 rounded-2xl shadow-lg shadow-rose-950/50 inline-flex items-center gap-1.5 transition-all"
           >
             <Plus className="w-4 h-4" />
             <span>New Product</span>
@@ -448,8 +452,8 @@ export default function ProductsClient({
                 {f === "ACTIVE"
                   ? "Active"
                   : f === "LOW_STOCK"
-                  ? "Low Stock"
-                  : "Archived"}
+                    ? "Low Stock"
+                    : "Archived"}
               </button>
             ))}
           </div>
@@ -521,7 +525,9 @@ export default function ProductsClient({
                 >
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h3 className="font-bold text-base text-white">{p.name}</h3>
+                      <h3 className="font-bold text-base text-white">
+                        {p.name}
+                      </h3>
                       {p.categoryName && (
                         <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/35">
                           {p.categoryName}
@@ -532,8 +538,8 @@ export default function ProductsClient({
                           p.currentStock <= 0
                             ? "bg-rose-500/15 text-rose-300 border-rose-500/40"
                             : isLow
-                            ? "bg-amber-500/15 text-amber-300 border-amber-500/40"
-                            : "bg-emerald-500/15 text-emerald-300 border-emerald-500/40"
+                              ? "bg-amber-500/15 text-amber-300 border-amber-500/40"
+                              : "bg-emerald-500/15 text-emerald-300 border-emerald-500/40"
                         }`}
                       >
                         Stock: {p.currentStock} {p.unit}
@@ -566,7 +572,9 @@ export default function ProductsClient({
                         Margin:{" "}
                         <strong
                           className={`font-mono ${
-                            unitProfit >= 0 ? "text-emerald-400" : "text-rose-400"
+                            unitProfit >= 0
+                              ? "text-emerald-400"
+                              : "text-rose-400"
                           }`}
                         >
                           {unitProfit >= 0 ? "+" : ""}
@@ -616,12 +624,14 @@ export default function ProductsClient({
                             toast.success(
                               p.isArchived
                                 ? "Product restored"
-                                : "Product archived"
+                                : "Product archived",
                             );
                         })
                       }
                       className="p-2 rounded-xl bg-[#0F121D] hover:bg-[#232940] text-slate-300 hover:text-amber-300 border border-[#2C334D] transition-colors"
-                      title={p.isArchived ? "Restore Product" : "Archive Product"}
+                      title={
+                        p.isArchived ? "Restore Product" : "Archive Product"
+                      }
                     >
                       {p.isArchived ? (
                         <RotateCcw className="w-3.5 h-3.5" />
@@ -854,7 +864,7 @@ export default function ProductsClient({
           <button
             type="submit"
             disabled={isPending}
-            className="w-full py-3 bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 disabled:opacity-50 text-white font-semibold rounded-2xl border border-rose-400/30 transition-all"
+            className="w-full py-3 bg-linear-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 disabled:opacity-50 text-white font-semibold rounded-2xl border border-rose-400/30 transition-all"
           >
             {editingProduct ? "Update Product" : "Save Product"}
           </button>
@@ -949,7 +959,9 @@ export default function ProductsClient({
               onChange={(e) => setSiUpdateCost(e.target.checked)}
               className="rounded border-[#2B324B] bg-[#0E111B] text-rose-600"
             />
-            <span>Update product&apos;s default cost price to this unit cost</span>
+            <span>
+              Update product&apos;s default cost price to this unit cost
+            </span>
           </label>
 
           <input
@@ -1000,7 +1012,9 @@ export default function ProductsClient({
             </label>
             <select
               value={adjReason}
-              onChange={(e) => setAdjReason(e.target.value as AdjustmentReasonValue)}
+              onChange={(e) =>
+                setAdjReason(e.target.value as AdjustmentReasonValue)
+              }
               className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100 focus:outline-none focus:border-rose-500"
             >
               {ADJUSTMENT_REASONS.map((r) => (
@@ -1045,7 +1059,7 @@ export default function ProductsClient({
           <button
             type="submit"
             disabled={isPending || !adjProductId}
-            className="w-full py-3 bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 disabled:opacity-50 text-white font-semibold rounded-2xl transition-all"
+            className="w-full py-3 bg-linear-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 disabled:opacity-50 text-white font-semibold rounded-2xl transition-all"
           >
             Save Adjustment
           </button>

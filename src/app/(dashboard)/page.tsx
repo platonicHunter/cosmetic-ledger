@@ -41,7 +41,7 @@ export default async function DashboardHomePage() {
 
     return (
       <div className="max-w-5xl mx-auto space-y-6">
-        <div className="rounded-3xl bg-gradient-to-r from-[#191D2E] via-[#22192E] to-[#2B1729] border border-[#323A57] p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-fade-up">
+        <div className="rounded-3xl bg-linear-to-r from-[#191D2E] via-[#22192E] to-[#2B1729] border border-[#323A57] p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-fade-up">
           <div className="space-y-1.5">
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-full bg-[#111420]/80 border border-rose-500/35 text-rose-300">
               <Sparkles className="w-3.5 h-3.5" />
@@ -65,7 +65,7 @@ export default async function DashboardHomePage() {
             </Link>
             <Link
               href="/admin/users"
-              className="px-4 py-2.5 text-xs font-semibold rounded-2xl bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white border border-rose-400/30 inline-flex items-center gap-1.5 transition-all"
+              className="px-4 py-2.5 text-xs font-semibold rounded-2xl bg-linear-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white border border-rose-400/30 inline-flex items-center gap-1.5 transition-all"
             >
               <ShieldCheck className="w-4 h-4" />
               <span>Manage Users</span>
@@ -313,7 +313,7 @@ export default async function DashboardHomePage() {
   return (
     <div className="max-w-5xl mx-auto space-y-6">
       {/* Welcome Banner */}
-      <div className="rounded-3xl bg-gradient-to-r from-[#191D2E] via-[#22192E] to-[#2B1729] border border-[#323A57] p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-fade-up">
+      <div className="rounded-3xl bg-linear-to-r from-[#191D2E] via-[#22192E] to-[#2B1729] border border-[#323A57] p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-fade-up">
         <div className="space-y-1.5">
           <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-full bg-[#111420]/80 border border-rose-500/35 text-rose-300">
             <Sparkles className="w-3.5 h-3.5" />
@@ -329,7 +329,7 @@ export default async function DashboardHomePage() {
 
         <Link
           href="/sales"
-          className="px-5 py-3 text-sm font-semibold rounded-2xl bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white border border-rose-400/30 shadow-lg shadow-rose-950/60 inline-flex items-center gap-2 self-start sm:self-auto transition-all"
+          className="px-5 py-3 text-sm font-semibold rounded-2xl bg-linear-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white border border-rose-400/30 shadow-lg shadow-rose-950/60 inline-flex items-center gap-2 self-start sm:self-auto transition-all"
         >
           <Plus className="w-4 h-4" />
           <span>Record Sale</span>

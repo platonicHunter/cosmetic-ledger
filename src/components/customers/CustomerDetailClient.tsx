@@ -89,7 +89,7 @@ export default function CustomerDetailClient({
   const [name, setName] = useState(customer.name);
   const [phone, setPhone] = useState(customer.phone ?? "");
   const [openingBalance, setOpeningBalance] = useState(
-    String(customer.openingBalance)
+    String(customer.openingBalance),
   );
   const [note, setNote] = useState(customer.note ?? "");
 
@@ -103,7 +103,7 @@ export default function CustomerDetailClient({
   const totalOrdered = orders.reduce((s, o) => s + o.totalAmount, 0);
   const legacyPaid = orders.reduce(
     (s, o) => s + (!o.hasLinkedPayments && o.paidAmount > 0 ? o.paidAmount : 0),
-    0
+    0,
   );
   const totalPaid = payments.reduce((s, p) => s + p.amount, 0) + legacyPaid;
   const balanceDue = customer.openingBalance + totalOrdered - totalPaid;
@@ -291,7 +291,10 @@ export default function CustomerDetailClient({
       </div>
 
       {/* Tabs: Timeline / Orders / Payments */}
-      <Tabs defaultValue="timeline" className="space-y-4 animate-fade-up delay-150">
+      <Tabs
+        defaultValue="timeline"
+        className="space-y-4 animate-fade-up delay-150"
+      >
         <TabsList className="bg-[#111420] border border-[#262C42] rounded-2xl p-1 h-auto">
           <TabsTrigger
             value="timeline"
@@ -419,8 +422,8 @@ export default function CustomerDetailClient({
                             o.status === "PAID"
                               ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/35"
                               : o.status === "PARTIAL"
-                              ? "bg-amber-500/15 text-amber-300 border-amber-500/35"
-                              : "bg-rose-500/15 text-rose-300 border-rose-500/35"
+                                ? "bg-amber-500/15 text-amber-300 border-amber-500/35"
+                                : "bg-rose-500/15 text-rose-300 border-rose-500/35"
                           }`}
                         >
                           {o.status}
@@ -544,7 +547,7 @@ export default function CustomerDetailClient({
           <Button
             type="submit"
             disabled={isPending}
-            className="w-full py-5 rounded-2xl bg-gradient-to-r from-rose-600 to-pink-600 text-white font-semibold"
+            className="w-full py-5 rounded-2xl bg-linear-to-r from-rose-600 to-pink-600 text-white font-semibold"
           >
             Save Changes
           </Button>

@@ -33,7 +33,7 @@ export default function LoginPage() {
     <div className="relative min-h-screen flex items-center justify-center overflow-hidden bg-[#0B0D14] px-4 py-10">
       {/* Ambient Background Glows */}
       <div className="pointer-events-none absolute -top-28 -left-24 h-96 w-96 rounded-full bg-rose-600/20 blur-3xl animate-float-slow" />
-      <div className="pointer-events-none absolute -bottom-32 -right-24 h-[28rem] w-[28rem] rounded-full bg-indigo-600/20 blur-3xl animate-float-reverse" />
+      <div className="pointer-events-none absolute -bottom-32 -right-24 h-112 w-md rounded-full bg-indigo-600/20 blur-3xl animate-float-reverse" />
       <div className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 h-96 w-96 rounded-full bg-amber-500/10 blur-3xl" />
 
       {/* Subtle Matrix Dot Grid */}
@@ -124,7 +124,7 @@ export default function LoginPage() {
               <button
                 type="submit"
                 disabled={isPending}
-                className="group w-full py-3.5 px-5 bg-gradient-to-r from-rose-600 via-pink-600 to-rose-600 hover:from-rose-500 hover:via-pink-500 hover:to-rose-500 disabled:opacity-50 text-white text-sm font-semibold rounded-2xl border border-rose-400/30 shadow-lg shadow-rose-950/60 hover:shadow-rose-600/30 flex items-center justify-center gap-2 transition-all duration-200 active:scale-[0.99]"
+                className="group w-full py-3.5 px-5 bg-linear-to-r from-rose-600 via-pink-600 to-rose-600 hover:from-rose-500 hover:via-pink-500 hover:to-rose-500 disabled:opacity-50 text-white text-sm font-semibold rounded-2xl border border-rose-400/30 shadow-lg shadow-rose-950/60 hover:shadow-rose-600/30 flex items-center justify-center gap-2 transition-all duration-200 active:scale-[0.99]"
               >
                 {isPending ? (
                   <>

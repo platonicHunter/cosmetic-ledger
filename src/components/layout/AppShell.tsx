@@ -102,7 +102,7 @@ export default function AppShell({ user, children }: Props) {
                   href={item.href}
                   className={`group flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-sm font-medium border transition-all duration-200 ${
                     active
-                      ? "bg-gradient-to-r from-rose-600/25 to-pink-600/15 text-white border-rose-500/50 shadow-sm shadow-rose-950/40"
+                      ? "bg-linear-to-r from-rose-600/25 to-pink-600/15 text-white border-rose-500/50 shadow-sm shadow-rose-950/40"
                       : "border-transparent text-slate-400 hover:bg-[#191E30] hover:text-slate-100 hover:border-[#2C3450]"
                   }`}
                 >

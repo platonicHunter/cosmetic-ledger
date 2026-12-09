@@ -17,8 +17,14 @@ async function requireAdmin() {
 const createUserSchema = z
   .object({
     name: z.string().trim().min(1, "Name is required"),
-    username: z.string().trim().min(2, "Username must be at least 2 characters"),
-    password: z.string().trim().min(4, "Password must be at least 4 characters"),
+    username: z
+      .string()
+      .trim()
+      .min(2, "Username must be at least 2 characters"),
+    password: z
+      .string()
+      .trim()
+      .min(4, "Password must be at least 4 characters"),
     confirmPassword: z.string().trim().min(4, "Please confirm the password"),
     monthlyFee: z.coerce.number().int().min(0).default(0),
     paidAmount: z.coerce.number().int().min(0).default(0),
@@ -29,7 +35,9 @@ const createUserSchema = z
     path: ["confirmPassword"],
   });
 
-export async function createUserAction(input: z.infer<typeof createUserSchema>) {
+export async function createUserAction(
+  input: z.infer<typeof createUserSchema>,
+) {
   await requireAdmin();
   const parsed = createUserSchema.safeParse(input);
   if (!parsed.success) {
@@ -66,7 +74,7 @@ export async function updateUserBillingAction(
     monthlyFee: number;
     paidAmount: number;
     billingNote?: string;
-  }
+  },
 ) {
   await requireAdmin();
   const monthlyFee = Math.max(0, Math.round(Number(input.monthlyFee) || 0));
@@ -89,7 +97,10 @@ export async function updateUserBillingAction(
   return { success: true };
 }
 
-export async function updateOwnProfileAction(input: { name: string; username: string }) {
+export async function updateOwnProfileAction(input: {
+  name: string;
+  username: string;
+}) {
   const admin = await requireAdmin();
   const name = input.name.trim();
   const username = input.username.trim().toLowerCase();
@@ -136,7 +147,7 @@ export async function toggleUserActiveAction(userId: string) {
 export async function resetUserPasswordAction(
   userId: string,
   newPassword: string,
-  confirmPassword: string
+  confirmPassword: string,
 ) {
   await requireAdmin();
   const cleanPw = newPassword.trim();
@@ -180,7 +191,9 @@ export async function createCategoryAction(name: string) {
 
 export async function toggleCategoryActiveAction(categoryId: string) {
   await requireAdmin();
-  const cat = await prisma.productCategory.findUnique({ where: { id: categoryId } });
+  const cat = await prisma.productCategory.findUnique({
+    where: { id: categoryId },
+  });
   if (!cat) return { error: "Category not found" };
 
   await prisma.productCategory.update({
@@ -195,12 +208,54 @@ export async function toggleCategoryActiveAction(categoryId: string) {
 
 export async function deleteCategoryAction(categoryId: string) {
   await requireAdmin();
-  const cat = await prisma.productCategory.findUnique({ where: { id: categoryId } });
+  const cat = await prisma.productCategory.findUnique({
+    where: { id: categoryId },
+  });
   if (!cat) return { error: "Category not found" };
 
   await prisma.productCategory.delete({ where: { id: categoryId } });
 
   revalidatePath("/admin/categories");
   revalidatePath("/products");
+  return { success: true };
+}
+
+export async function deleteUserAction(
+  userId: string,
+  confirmUsername: string,
+) {
+  const admin = await getCurrentUser();
+  if (!admin || admin.role !== "ADMIN") {
+    return { error: "Admin access required" };
+  }
+
+  const target = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true, username: true, role: true, isActive: true },
+  });
+
+  if (!target) {
+    return { error: "User account not found" };
+  }
+
+  if (target.role === "ADMIN" || target.id === admin.id) {
+    return { error: "Admin accounts cannot be deleted" };
+  }
+
+  if (target.isActive) {
+    return { error: "Disable this account first before deleting" };
+  }
+
+  const normalized = confirmUsername.trim().replace(/^@/, "");
+  if (normalized !== target.username) {
+    return { error: `Please type "${target.username}" to confirm deletion` };
+  }
+
+  await prisma.user.delete({
+    where: { id: userId },
+  });
+
+  revalidatePath("/admin/users");
+  revalidatePath("/");
   return { success: true };
 }

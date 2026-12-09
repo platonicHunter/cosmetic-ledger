@@ -332,7 +332,7 @@ export default function SalesClient({
         <Button
           type="button"
           onClick={openNewSale}
-          className="rounded-2xl bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white border border-rose-400/30 shadow-lg shadow-rose-950/50 self-start sm:self-auto"
+          className="rounded-2xl bg-linear-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white border border-rose-400/30 shadow-lg shadow-rose-950/50 self-start sm:self-auto"
         >
           <Plus className="w-4 h-4 mr-1.5" />
           New Sale
@@ -976,7 +976,7 @@ export default function SalesClient({
             <Button
               type="submit"
               disabled={isPending || lines.length === 0}
-              className="w-full py-5 rounded-2xl bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white font-semibold"
+              className="w-full py-5 rounded-2xl bg-linear-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white font-semibold"
             >
               {isPending ? (
                 <Loader2 className="w-4 h-4 animate-spin mx-auto" />

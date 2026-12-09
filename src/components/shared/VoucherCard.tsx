@@ -52,7 +52,7 @@ export default function VoucherCard({ voucher, onClose }: Props) {
       `--------------------------------`,
       ...voucher.items.map(
         (item) =>
-          `${item.productName} x${item.quantity} = ${formatMMK(item.subtotal)}`
+          `${item.productName} x${item.quantity} = ${formatMMK(item.subtotal)}`,
       ),
       `--------------------------------`,
       ...(voucher.discount && voucher.discount > 0
@@ -60,7 +60,9 @@ export default function VoucherCard({ voucher, onClose }: Props) {
         : []),
       `Total: ${formatMMK(voucher.totalAmount)}`,
       `Paid (${paymentMeta.shortLabel}): ${formatMMK(voucher.paidAmount)}`,
-      ...(balanceDue > 0 ? [`Balance Due: ${formatMMK(balanceDue)}`] : [`Status: PAID`]),
+      ...(balanceDue > 0
+        ? [`Balance Due: ${formatMMK(balanceDue)}`]
+        : [`Status: PAID`]),
     ];
 
     navigator.clipboard.writeText(lines.join("\n"));
@@ -163,7 +165,9 @@ export default function VoucherCard({ voucher, onClose }: Props) {
 
             <div className="flex justify-between font-bold text-base text-white">
               <span>Grand Total</span>
-              <span className="font-mono">{formatMMK(voucher.totalAmount)}</span>
+              <span className="font-mono">
+                {formatMMK(voucher.totalAmount)}
+              </span>
             </div>
 
             <div className="flex justify-between text-xs text-emerald-300">
@@ -209,7 +213,7 @@ export default function VoucherCard({ voucher, onClose }: Props) {
           <button
             type="button"
             onClick={() => window.print()}
-            className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-semibold bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white border border-rose-400/30 transition-all"
+            className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-semibold bg-linear-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white border border-rose-400/30 transition-all"
           >
             <Printer className="w-4 h-4" />
             <span>Print Voucher</span>

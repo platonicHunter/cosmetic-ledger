@@ -19,6 +19,12 @@ export default async function AdminUsersPage() {
       monthlyFee: true,
       paidAmount: true,
       billingNote: true,
+      _count: {
+        select: {
+          products: true,
+          orders: { where: { deletedAt: null } },
+        },
+      },
     },
   });
 
