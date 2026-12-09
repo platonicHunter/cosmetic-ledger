@@ -19,8 +19,10 @@ const orderItemSchema = z.object({
 
 const createSaleSchema = z.object({
   orderDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date"),
+  customerId: z.string().trim().optional(),
   customerName: z.string().trim().optional(),
-  paymentMethod: z.enum(["CASH", "KPAY", "WAVEPAY", "AYAPAY"]),
+  paidAmount: z.coerce.number().int().min(0).default(0),
+  paymentMethod: z.enum(["CASH", "KPAY", "WAVEPAY", "AYAPAY"]).optional(),
   discount: z.coerce.number().int().min(0).default(0),
   note: z.string().trim().optional(),
   items: z.array(orderItemSchema).min(1, "Add at least one product item"),
@@ -60,41 +62,80 @@ export async function createSaleAction(input: z.infer<typeof createSaleSchema>) 
   const subtotal = lineItems.reduce((sum, item) => sum + item.total, 0);
   const discount = Math.min(subtotal, parsed.data.discount);
   const totalAmount = Math.max(0, subtotal - discount);
-
-  const buyerName = parsed.data.customerName?.trim() || "Walk-in Customer";
+  const paidAmount = Math.min(totalAmount, Math.max(0, parsed.data.paidAmount));
+  const status =
+    paidAmount >= totalAmount
+      ? "PAID"
+      : paidAmount > 0
+      ? "PARTIAL"
+      : "UNPAID";
+  const resolvedMethod =
+    paidAmount > 0 ? parsed.data.paymentMethod ?? "CASH" : null;
 
   await prisma.$transaction(async (tx) => {
-    const customer = await tx.customer.upsert({
-      where: { userId_name: { userId: user.id, name: buyerName } },
-      update: {},
-      create: {
-        userId: user.id,
-        name: buyerName,
-      },
-    });
+    let resolvedCustomerId = parsed.data.customerId || "";
 
-    await tx.order.create({
+    if (resolvedCustomerId) {
+      const existing = await tx.customer.findFirst({
+        where: { id: resolvedCustomerId, userId: user.id },
+        select: { id: true },
+      });
+      if (!existing) {
+        throw new Error("Selected customer not found");
+      }
+    } else {
+      const buyerName = parsed.data.customerName?.trim() || "Walk-in Customer";
+      const customer = await tx.customer.upsert({
+        where: { userId_name: { userId: user.id, name: buyerName } },
+        update: {},
+        create: {
+          userId: user.id,
+          name: buyerName,
+        },
+      });
+      resolvedCustomerId = customer.id;
+    }
+
+    const order = await tx.order.create({
       data: {
         userId: user.id,
-        customerId: customer.id,
+        customerId: resolvedCustomerId,
         orderDate: parsed.data.orderDate,
         subtotal,
         discount,
         deliveryFee: 0,
         totalAmount,
-        paidAmount: totalAmount,
-        status: "PAID",
-        paymentMethod: parsed.data.paymentMethod,
-        paidDate: parsed.data.orderDate,
+        paidAmount,
+        status,
+        paymentMethod: resolvedMethod,
+        paidDate: paidAmount > 0 ? parsed.data.orderDate : null,
         note: parsed.data.note || null,
         items: {
           create: lineItems,
         },
       },
     });
+
+    if (paidAmount > 0 && resolvedMethod) {
+      await tx.customerPayment.create({
+        data: {
+          userId: user.id,
+          customerId: resolvedCustomerId,
+          orderId: order.id,
+          date: parsed.data.orderDate,
+          amount: paidAmount,
+          paymentMethod: resolvedMethod,
+          note:
+            status === "PAID"
+              ? "Paid in full on sale"
+              : "Partial payment on sale",
+        },
+      });
+    }
   });
 
   revalidatePath("/sales");
+  revalidatePath("/customers");
   revalidatePath("/products");
   revalidatePath("/");
   return { success: true };
@@ -107,12 +148,21 @@ export async function deleteSaleAction(orderId: string) {
   });
   if (!order) return { error: "Sales record not found" };
 
-  await prisma.order.update({
-    where: { id: orderId },
-    data: { deletedAt: new Date() },
+  const now = new Date();
+  await prisma.$transaction(async (tx) => {
+    await tx.order.update({
+      where: { id: orderId },
+      data: { deletedAt: now },
+    });
+    await tx.customerPayment.updateMany({
+      where: { orderId, userId: user.id, deletedAt: null },
+      data: { deletedAt: now },
+    });
   });
 
   revalidatePath("/sales");
+  revalidatePath("/customers");
+  revalidatePath(`/customers/${order.customerId}`);
   revalidatePath("/products");
   revalidatePath("/");
   return { success: true };

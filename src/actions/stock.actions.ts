@@ -16,13 +16,25 @@ async function requireUser() {
 const productSchema = z.object({
   name: z.string().trim().min(1, "Product name is required"),
   categoryId: z.string().trim().optional(),
-  defaultCostPrice: z.coerce.number().int().min(0, "Cost price cannot be negative"),
-  defaultSellPrice: z.coerce.number().int().min(0, "Sell price cannot be negative"),
+  date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date")
+    .optional(),
+  defaultCostPrice: z.coerce
+    .number()
+    .int()
+    .min(0, "Cost price cannot be negative"),
+  defaultSellPrice: z.coerce
+    .number()
+    .int()
+    .min(0, "Sell price cannot be negative"),
   minStock: z.coerce.number().int().min(0).default(2),
   openingStock: z.coerce.number().int().min(0).optional(),
 });
 
-export async function createProductAction(input: z.infer<typeof productSchema>) {
+export async function createProductAction(
+  input: z.infer<typeof productSchema>,
+) {
   const user = await requireUser();
   const parsed = productSchema.safeParse(input);
   if (!parsed.success) {
@@ -36,6 +48,8 @@ export async function createProductAction(input: z.infer<typeof productSchema>) 
     return { error: "A product with this name already exists" };
   }
 
+  const entryDate = parsed.data.date || getTodayYangonISO();
+
   await prisma.$transaction(async (tx) => {
     const product = await tx.product.create({
       data: {
@@ -45,6 +59,7 @@ export async function createProductAction(input: z.infer<typeof productSchema>) 
         defaultCostPrice: parsed.data.defaultCostPrice,
         defaultSellPrice: parsed.data.defaultSellPrice,
         minStock: parsed.data.minStock,
+        createdAt: new Date(`${entryDate}T12:00:00+06:30`),
       },
     });
 
@@ -53,7 +68,7 @@ export async function createProductAction(input: z.infer<typeof productSchema>) 
         data: {
           userId: user.id,
           productId: product.id,
-          date: getTodayYangonISO(),
+          date: entryDate,
           quantity: parsed.data.openingStock,
           reason: "OPENING_STOCK",
           note: "Initial opening stock",
@@ -69,10 +84,12 @@ export async function createProductAction(input: z.infer<typeof productSchema>) 
 
 export async function updateProductAction(
   productId: string,
-  input: Omit<z.infer<typeof productSchema>, "openingStock">
+  input: Omit<z.infer<typeof productSchema>, "openingStock" | "date">,
 ) {
   const user = await requireUser();
-  const parsed = productSchema.omit({ openingStock: true }).safeParse(input);
+  const parsed = productSchema
+    .omit({ openingStock: true, date: true })
+    .safeParse(input);
   if (!parsed.success) {
     return { error: parsed.error.issues[0].message };
   }
@@ -134,7 +151,9 @@ const stockInSchema = z.object({
   updateDefaultCost: z.boolean().optional(),
 });
 
-export async function createStockInAction(input: z.infer<typeof stockInSchema>) {
+export async function createStockInAction(
+  input: z.infer<typeof stockInSchema>,
+) {
   const user = await requireUser();
   const parsed = stockInSchema.safeParse(input);
   if (!parsed.success) {
@@ -219,7 +238,7 @@ const adjustmentSchema = z.object({
 });
 
 export async function createStockAdjustmentAction(
-  input: z.infer<typeof adjustmentSchema>
+  input: z.infer<typeof adjustmentSchema>,
 ) {
   const user = await requireUser();
   const parsed = adjustmentSchema.safeParse(input);
@@ -233,7 +252,8 @@ export async function createStockAdjustmentAction(
   if (!product) return { error: "Selected product was not found" };
 
   const meta = ADJUSTMENT_REASONS.find((r) => r.value === parsed.data.reason);
-  const signedQuantity = (meta?.direction ?? -1) * Math.abs(parsed.data.quantity);
+  const signedQuantity =
+    (meta?.direction ?? -1) * Math.abs(parsed.data.quantity);
 
   await prisma.stockAdjustment.create({
     data: {

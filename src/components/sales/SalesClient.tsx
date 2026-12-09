@@ -1,11 +1,17 @@
 "use client";
 
+import Link from "next/link";
 import { useState, useTransition } from "react";
+import { toast } from "sonner";
 import { createSaleAction, deleteSaleAction } from "@/actions/order.actions";
 import BottomDrawer from "@/components/shared/BottomDrawer";
+import DatePicker from "@/components/shared/DatePicker";
 import EntityCombobox from "@/components/shared/EntityCombobox";
 import PaymentMethodPicker from "@/components/shared/PaymentMethodPicker";
-import VoucherCard, { type VoucherData } from "@/components/shared/VoucherCard";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent } from "@/components/ui/card";
 import {
   formatMMK,
   getPaymentMethodMeta,
@@ -17,7 +23,6 @@ import {
   Plus,
   Trash2,
   TrendingUp,
-  ReceiptText,
   Search,
   Calendar,
   Loader2,
@@ -35,10 +40,13 @@ export type SellableProduct = {
 export type SaleOrderRow = {
   id: string;
   orderDate: string;
+  customerId: string;
   customerName: string;
   subtotal: number;
   discount: number;
   totalAmount: number;
+  paidAmount: number;
+  status: string;
   totalCost: number;
   profit: number;
   paymentMethod: string | null;
@@ -54,6 +62,12 @@ export type SaleOrderRow = {
   }[];
 };
 
+type CustomerOption = {
+  id: string;
+  name: string;
+  phone: string | null;
+};
+
 type CartLine = {
   key: string;
   productId: string;
@@ -64,28 +78,34 @@ type CartLine = {
 export default function SalesClient({
   orders,
   products,
+  customers,
   todayISO,
 }: {
   orders: SaleOrderRow[];
   products: SellableProduct[];
+  customers: CustomerOption[];
   todayISO: string;
 }) {
   const [search, setSearch] = useState("");
-  const [dateFilter, setDateFilter] = useState<"ALL" | "TODAY" | "MONTH">("MONTH");
-  const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [dateFilter, setDateFilter] = useState<"ALL" | "TODAY" | "MONTH">(
+    "MONTH",
+  );
   const [isPending, startTransition] = useTransition();
 
   // New Sale POS Drawer
   const [posOpen, setPosOpen] = useState(false);
   const [orderDate, setOrderDate] = useState(todayISO);
-  const [customerName, setCustomerName] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethodValue>("CASH");
+  const [selectedCustomerId, setSelectedCustomerId] = useState("");
+  const [newCustomerName, setNewCustomerName] = useState("");
+  const [paymentMethod, setPaymentMethod] =
+    useState<PaymentMethodValue>("CASH");
+  const [paidMode, setPaidMode] = useState<"FULL" | "PARTIAL" | "UNPAID">(
+    "FULL",
+  );
+  const [partialPaidInput, setPartialPaidInput] = useState("");
   const [discount, setDiscount] = useState("0");
   const [note, setNote] = useState("");
   const [lines, setLines] = useState<CartLine[]>([]);
-
-  // Voucher Modal
-  const [selectedVoucher, setSelectedVoucher] = useState<VoucherData | null>(null);
 
   const currentMonth = todayISO.slice(0, 7);
 
@@ -97,7 +117,7 @@ export default function SalesClient({
       const q = search.trim().toLowerCase();
       const matchCustomer = o.customerName.toLowerCase().includes(q);
       const matchItem = o.items.some((it) =>
-        it.productName.toLowerCase().includes(q)
+        it.productName.toLowerCase().includes(q),
       );
       return matchCustomer || matchItem;
     }
@@ -115,11 +135,20 @@ export default function SalesClient({
     badge: `Stock: ${p.currentStock}`,
   }));
 
+  const customerOptions = customers.map((c) => ({
+    id: c.id,
+    label: c.name,
+    sublabel: c.phone || undefined,
+  }));
+
   function openNewSale() {
     const first = products[0];
     setOrderDate(todayISO);
-    setCustomerName("");
+    setSelectedCustomerId("");
+    setNewCustomerName("");
     setPaymentMethod("CASH");
+    setPaidMode("FULL");
+    setPartialPaidInput("");
     setDiscount("0");
     setNote("");
     setLines(
@@ -132,7 +161,7 @@ export default function SalesClient({
               unitPrice: String(first.defaultSellPrice),
             },
           ]
-        : []
+        : [],
     );
     setPosOpen(true);
   }
@@ -153,7 +182,7 @@ export default function SalesClient({
 
   function updateLine(key: string, patch: Partial<CartLine>) {
     setLines((prev) =>
-      prev.map((line) => (line.key === key ? { ...line, ...patch } : line))
+      prev.map((line) => (line.key === key ? { ...line, ...patch } : line)),
     );
   }
 
@@ -175,18 +204,39 @@ export default function SalesClient({
     return sum + qty * (prod?.defaultCostPrice ?? 0);
   }, 0);
 
-  const cartDiscount = Math.min(cartSubtotal, Math.max(0, Number(discount) || 0));
+  const cartDiscount = Math.min(
+    cartSubtotal,
+    Math.max(0, Number(discount) || 0),
+  );
   const cartGrandTotal = Math.max(0, cartSubtotal - cartDiscount);
   const cartEstimatedProfit = cartGrandTotal - cartCost;
 
+  const computedPaidNow =
+    paidMode === "FULL"
+      ? cartGrandTotal
+      : paidMode === "UNPAID"
+        ? 0
+        : Math.min(cartGrandTotal, Math.max(0, Number(partialPaidInput) || 0));
+  const computedDue = Math.max(0, cartGrandTotal - computedPaidNow);
+
   function handleSaveSale(e: React.FormEvent) {
     e.preventDefault();
-    setMsg(null);
+    if (computedDue > 0 && !selectedCustomerId && !newCustomerName.trim()) {
+      toast.error(
+        "Please select or enter a customer name for unpaid/partial sales",
+      );
+      return;
+    }
+
     startTransition(async () => {
       const res = await createSaleAction({
         orderDate,
-        customerName,
-        paymentMethod,
+        customerId: selectedCustomerId || undefined,
+        customerName: selectedCustomerId
+          ? undefined
+          : newCustomerName.trim() || "Walk-in Customer",
+        paidAmount: computedPaidNow,
+        paymentMethod: computedPaidNow > 0 ? paymentMethod : undefined,
         discount: Number(discount || 0),
         note,
         items: lines.map((l) => ({
@@ -197,31 +247,15 @@ export default function SalesClient({
       });
 
       if (res?.error) {
-        setMsg({ type: "err", text: res.error });
+        toast.error(res.error);
       } else {
         setPosOpen(false);
-        setMsg({ type: "ok", text: "Sale recorded and profit updated" });
+        toast.success(
+          computedDue > 0
+            ? `Sale saved • Balance due: ${formatMMK(computedDue)}`
+            : "Sale recorded and profit updated",
+        );
       }
-    });
-  }
-
-  function openVoucher(order: SaleOrderRow) {
-    setSelectedVoucher({
-      id: order.id,
-      date: order.orderDate,
-      customerName: order.customerName,
-      paymentMethod: order.paymentMethod || "CASH",
-      totalAmount: order.totalAmount,
-      paidAmount: order.totalAmount,
-      discount: order.discount,
-      note: order.note,
-      items: order.items.map((it) => ({
-        id: it.id,
-        productName: it.productName,
-        quantity: it.quantity,
-        unitPrice: it.unitPrice,
-        subtotal: it.total,
-      })),
     });
   }
 
@@ -234,63 +268,57 @@ export default function SalesClient({
             Sales &amp; Profit Ledger
           </h1>
           <p className="text-sm text-slate-400 mt-0.5">
-            Record sales orders and track realized profit per item and voucher
+            Record cash or credit sales and track realized profit per order
           </p>
         </div>
 
-        <button
+        <Button
           type="button"
           onClick={openNewSale}
-          className="px-4 py-2.5 text-xs font-semibold bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white border border-rose-400/30 rounded-2xl shadow-lg shadow-rose-950/50 inline-flex items-center gap-1.5 self-start sm:self-auto transition-all"
+          className="rounded-2xl bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white border border-rose-400/30 shadow-lg shadow-rose-950/50 self-start sm:self-auto"
         >
-          <Plus className="w-4 h-4" />
-          <span>New Sale</span>
-        </button>
+          <Plus className="w-4 h-4 mr-1.5" />
+          New Sale
+        </Button>
       </div>
 
       {/* Period Summary Strip */}
       <div className="grid grid-cols-3 gap-3.5 animate-fade-up delay-75">
-        <div className="bg-[#171B2B] border border-[#2C334D] rounded-2xl p-4">
-          <p className="text-xs text-slate-400">Sales Revenue</p>
-          <p className="font-mono text-base sm:text-xl font-bold text-white mt-1">
-            {formatMMK(periodRevenue)}
-          </p>
-        </div>
+        <Card className="bg-[#171B2B] border-[#2C334D] rounded-2xl">
+          <CardContent className="p-4">
+            <p className="text-xs text-slate-400">Sales Revenue</p>
+            <p className="font-mono text-base sm:text-xl font-bold text-white mt-1">
+              {formatMMK(periodRevenue)}
+            </p>
+          </CardContent>
+        </Card>
 
-        <div className="bg-[#171B2B] border border-[#2C334D] rounded-2xl p-4">
-          <p className="text-xs text-slate-400">Product Cost</p>
-          <p className="font-mono text-base sm:text-xl font-bold text-slate-300 mt-1">
-            {formatMMK(periodCost)}
-          </p>
-        </div>
+        <Card className="bg-[#171B2B] border-[#2C334D] rounded-2xl">
+          <CardContent className="p-4">
+            <p className="text-xs text-slate-400">Product Cost</p>
+            <p className="font-mono text-base sm:text-xl font-bold text-slate-300 mt-1">
+              {formatMMK(periodCost)}
+            </p>
+          </CardContent>
+        </Card>
 
-        <div className="bg-[#171B2B] border border-emerald-500/45 rounded-2xl p-4">
-          <div className="flex items-center gap-1.5 text-xs text-emerald-300">
-            <TrendingUp className="w-3.5 h-3.5" />
-            <span>Gross Profit</span>
-          </div>
-          <p
-            className={`font-mono text-base sm:text-xl font-bold mt-1 ${
-              periodProfit >= 0 ? "text-emerald-400" : "text-rose-400"
-            }`}
-          >
-            {periodProfit >= 0 ? "+" : ""}
-            {formatMMK(periodProfit)}
-          </p>
-        </div>
+        <Card className="bg-[#171B2B] border-emerald-500/45 rounded-2xl">
+          <CardContent className="p-4">
+            <div className="flex items-center gap-1.5 text-xs text-emerald-300">
+              <TrendingUp className="w-3.5 h-3.5" />
+              <span>Gross Profit</span>
+            </div>
+            <p
+              className={`font-mono text-base sm:text-xl font-bold mt-1 ${
+                periodProfit >= 0 ? "text-emerald-400" : "text-rose-400"
+              }`}
+            >
+              {periodProfit >= 0 ? "+" : ""}
+              {formatMMK(periodProfit)}
+            </p>
+          </CardContent>
+        </Card>
       </div>
-
-      {msg && (
-        <div
-          className={`text-sm font-medium px-4 py-3 rounded-2xl animate-fade-in ${
-            msg.type === "ok"
-              ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/40"
-              : "bg-rose-500/15 text-rose-300 border border-rose-500/40 animate-shake"
-          }`}
-        >
-          {msg.text}
-        </div>
-      )}
 
       {/* Filters */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-up delay-150">
@@ -318,13 +346,12 @@ export default function SalesClient({
         </div>
 
         <div className="relative flex-1 sm:max-w-xs">
-          <Search className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
-          <input
-            type="text"
+          <Search className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
+          <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search item or buyer..."
-            className="w-full pl-9 pr-3 py-2 bg-[#171B2B] border border-[#2C334D] rounded-xl text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-rose-500"
+            className="pl-9 rounded-xl bg-[#171B2B] border-[#2C334D] text-slate-100 placeholder:text-slate-500"
           />
         </div>
       </div>
@@ -332,119 +359,152 @@ export default function SalesClient({
       {/* Orders List */}
       <div className="space-y-3 animate-fade-up delay-225">
         {filteredOrders.length === 0 ? (
-          <div className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-8 text-center space-y-2">
-            <ShoppingBag className="w-8 h-8 text-slate-500 mx-auto" />
-            <p className="text-sm text-slate-400">
-              No sales records found for this period.
-            </p>
-          </div>
+          <Card className="bg-[#171B2B] border-[#2C334D] rounded-3xl">
+            <CardContent className="p-8 text-center space-y-2">
+              <ShoppingBag className="w-8 h-8 text-slate-500 mx-auto" />
+              <p className="text-sm text-slate-400">
+                No sales records found for this period.
+              </p>
+            </CardContent>
+          </Card>
         ) : (
           filteredOrders.map((order) => {
             const payMeta = getPaymentMethodMeta(order.paymentMethod);
-            return (
-              <div
-                key={order.id}
-                className="bg-[#171B2B] hover:bg-[#1C2134] border border-[#2C334D] hover:border-rose-500/50 rounded-3xl p-4 sm:p-5 transition-all space-y-3"
-              >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-xs font-bold text-slate-400">
-                      #{order.id.slice(-6).toUpperCase()}
-                    </span>
-                    <span className="inline-flex items-center gap-1 text-xs text-slate-300">
-                      <Calendar className="w-3.5 h-3.5 text-slate-500" />
-                      {formatDateShort(order.orderDate)}
-                    </span>
-                    {order.customerName !== "Walk-in Customer" && (
-                      <span className="text-xs font-semibold text-slate-200 bg-[#0F121D] border border-[#282F47] px-2.5 py-0.5 rounded-full">
-                        {order.customerName}
-                      </span>
-                    )}
-                    <span
-                      className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border ${payMeta.badgeClass}`}
-                    >
-                      {payMeta.shortLabel}
-                    </span>
-                  </div>
+            const balanceDue = Math.max(
+              0,
+              order.totalAmount - order.paidAmount,
+            );
 
-                  <div className="flex items-center gap-2.5 self-end sm:self-auto">
-                    <div className="text-right">
-                      <p className="font-mono font-bold text-base text-white">
-                        {formatMMK(order.totalAmount)}
-                      </p>
-                      <p
-                        className={`font-mono text-xs font-semibold ${
-                          order.profit >= 0 ? "text-emerald-400" : "text-rose-400"
+            return (
+              <Card
+                key={order.id}
+                className="bg-[#171B2B] hover:bg-[#1C2134] border-[#2C334D] hover:border-rose-500/50 rounded-3xl transition-all"
+              >
+                <CardContent className="p-4 sm:p-5 space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-xs font-bold text-slate-400">
+                        #{order.id.slice(-6).toUpperCase()}
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-xs text-slate-300">
+                        <Calendar className="w-3.5 h-3.5 text-rose-400" />
+                        {formatDateShort(order.orderDate)}
+                      </span>
+                      <Link
+                        href={`/customers/${order.customerId}`}
+                        className="text-xs font-semibold text-slate-200 hover:text-rose-300 bg-[#0F121D] border border-[#282F47] px-2.5 py-0.5 rounded-full transition-colors"
+                      >
+                        {order.customerName}
+                      </Link>
+                      <Badge
+                        variant="outline"
+                        className={`text-[10px] ${
+                          order.status === "PAID"
+                            ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/35"
+                            : order.status === "PARTIAL"
+                              ? "bg-amber-500/15 text-amber-300 border-amber-500/35"
+                              : "bg-rose-500/15 text-rose-300 border-rose-500/35"
                         }`}
                       >
-                        {order.profit >= 0 ? "+" : ""}
-                        {formatMMK(order.profit)} profit
-                      </p>
+                        {order.status}
+                      </Badge>
+                      {order.paymentMethod && (
+                        <Badge
+                          variant="outline"
+                          className={`text-[10px] ${payMeta.badgeClass}`}
+                        >
+                          {payMeta.shortLabel}
+                        </Badge>
+                      )}
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => openVoucher(order)}
-                      className="p-2 rounded-xl bg-[#0F121D] hover:bg-[#232940] text-slate-300 border border-[#2C334D] transition-colors"
-                      title="View Receipt"
-                    >
-                      <ReceiptText className="w-4 h-4" />
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={isPending}
-                      onClick={() => {
-                        if (!confirm("Void this sale and restore product stock?"))
-                          return;
-                        startTransition(async () => {
-                          const res = await deleteSaleAction(order.id);
-                          if (res?.error) setMsg({ type: "err", text: res.error });
-                        });
-                      }}
-                      className="p-2 rounded-xl text-slate-400 hover:text-rose-400 hover:bg-rose-500/15 border border-transparent hover:border-rose-500/35 transition-colors"
-                      title="Delete Sale"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Line Items Summary */}
-                <div className="pt-2.5 border-t border-[#252B42] space-y-1.5">
-                  {order.items.map((it) => {
-                    const lineProfit = (it.unitPrice - it.unitCost) * it.quantity;
-                    return (
-                      <div
-                        key={it.id}
-                        className="flex items-center justify-between gap-2 text-xs"
-                      >
-                        <span className="text-slate-200 truncate">
-                          {it.productName}{" "}
-                          <span className="font-mono text-slate-400">
-                            ×{it.quantity}
-                          </span>
-                        </span>
-                        <div className="flex items-center gap-3 shrink-0 font-mono">
-                          <span className="text-slate-400">
-                            {formatMMK(it.total)}
-                          </span>
+                    <div className="flex items-center gap-2.5 self-end sm:self-auto">
+                      <div className="text-right">
+                        <p className="font-mono font-bold text-base text-white">
+                          {formatMMK(order.totalAmount)}
+                        </p>
+                        <div className="flex items-center justify-end gap-2 font-mono text-xs">
+                          {balanceDue > 0 && (
+                            <span className="text-amber-300 font-semibold">
+                              Due: {formatMMK(balanceDue)}
+                            </span>
+                          )}
                           <span
-                            className={
-                              lineProfit >= 0
+                            className={`font-semibold ${
+                              order.profit >= 0
                                 ? "text-emerald-400"
                                 : "text-rose-400"
-                            }
+                            }`}
                           >
-                            ({lineProfit >= 0 ? "+" : ""}
-                            {formatMMK(lineProfit)})
+                            {order.profit >= 0 ? "+" : ""}
+                            {formatMMK(order.profit)} profit
                           </span>
                         </div>
                       </div>
-                    );
-                  })}
-                </div>
-              </div>
+
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        disabled={isPending}
+                        onClick={() => {
+                          if (
+                            !confirm(
+                              "Void this sale and restore product stock?",
+                            )
+                          )
+                            return;
+                          startTransition(async () => {
+                            const res = await deleteSaleAction(order.id);
+                            if (res?.error) toast.error(res.error);
+                            else toast.success("Sale voided");
+                          });
+                        }}
+                        className="h-9 w-9 rounded-xl text-slate-400 hover:text-rose-400 hover:bg-rose-500/15"
+                        title="Delete Sale"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </Button>
+                    </div>
+                  </div>
+
+                  {/* Line Items Summary */}
+                  <div className="pt-2.5 border-t border-[#252B42] space-y-1.5">
+                    {order.items.map((it) => {
+                      const lineProfit =
+                        (it.unitPrice - it.unitCost) * it.quantity;
+                      return (
+                        <div
+                          key={it.id}
+                          className="flex items-center justify-between gap-2 text-xs"
+                        >
+                          <span className="text-slate-200 truncate">
+                            {it.productName}{" "}
+                            <span className="font-mono text-slate-400">
+                              ×{it.quantity}
+                            </span>
+                          </span>
+                          <div className="flex items-center gap-3 shrink-0 font-mono">
+                            <span className="text-slate-400">
+                              {formatMMK(it.total)}
+                            </span>
+                            <span
+                              className={
+                                lineProfit >= 0
+                                  ? "text-emerald-400"
+                                  : "text-rose-400"
+                              }
+                            >
+                              ({lineProfit >= 0 ? "+" : ""}
+                              {formatMMK(lineProfit)})
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </CardContent>
+              </Card>
             );
           })
         )}
@@ -455,39 +515,46 @@ export default function SalesClient({
         open={posOpen}
         onClose={() => setPosOpen(false)}
         title="Record New Sale"
-        subtitle="Select sold items — stock deducts and profit calculates automatically"
+        subtitle="Pick date, customer, items, and paid or credit amount"
       >
         {products.length === 0 ? (
           <p className="text-sm text-slate-400 py-4">
-            Please add at least one product in the Products page before recording
-            a sale.
+            Please add at least one product in the Products page before
+            recording a sale.
           </p>
         ) : (
           <form onSubmit={handleSaveSale} className="space-y-4">
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                   Sale Date
                 </label>
-                <input
-                  type="date"
-                  required
-                  value={orderDate}
-                  onChange={(e) => setOrderDate(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-xs text-slate-100 focus:outline-none focus:border-rose-500"
-                />
+                <DatePicker value={orderDate} onChange={setOrderDate} />
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  Buyer Name (Optional)
+                  Customer
                 </label>
-                <input
-                  type="text"
-                  placeholder="Walk-in Customer"
-                  value={customerName}
-                  onChange={(e) => setCustomerName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-rose-500"
+                <EntityCombobox
+                  options={customerOptions}
+                  value={selectedCustomerId}
+                  onChange={(id) => {
+                    setSelectedCustomerId(id);
+                    if (id) setNewCustomerName("");
+                  }}
+                  allowClear
+                  placeholder={
+                    newCustomerName
+                      ? `New: ${newCustomerName}`
+                      : "Walk-in Customer (default)"
+                  }
+                  searchPlaceholder="Search or type new customer..."
+                  onQuickCreate={(typed) => {
+                    setSelectedCustomerId("");
+                    setNewCustomerName(typed);
+                  }}
+                  quickCreateLabel="Use new customer"
                 />
               </div>
             </div>
@@ -555,7 +622,7 @@ export default function SalesClient({
                         <span className="block text-[11px] text-slate-400 mb-1">
                           Quantity
                         </span>
-                        <input
+                        <Input
                           type="number"
                           required
                           min={1}
@@ -563,7 +630,7 @@ export default function SalesClient({
                           onChange={(e) =>
                             updateLine(line.key, { quantity: e.target.value })
                           }
-                          className="w-full px-3 py-2 bg-[#171B2B] border border-[#2B324B] rounded-xl font-mono text-sm text-slate-100"
+                          className="rounded-xl bg-[#171B2B] border-[#2B324B] font-mono text-slate-100"
                         />
                       </div>
 
@@ -571,7 +638,7 @@ export default function SalesClient({
                         <span className="block text-[11px] text-slate-400 mb-1">
                           Unit Sell Price (MMK)
                         </span>
-                        <input
+                        <Input
                           type="number"
                           required
                           min={0}
@@ -579,7 +646,7 @@ export default function SalesClient({
                           onChange={(e) =>
                             updateLine(line.key, { unitPrice: e.target.value })
                           }
-                          className="w-full px-3 py-2 bg-[#171B2B] border border-[#2B324B] rounded-xl font-mono text-sm text-slate-100"
+                          className="rounded-xl bg-[#171B2B] border-[#2B324B] font-mono text-slate-100"
                         />
                       </div>
                     </div>
@@ -594,7 +661,9 @@ export default function SalesClient({
                         </span>
                         <span
                           className={`font-mono font-semibold ${
-                            lineProfit >= 0 ? "text-emerald-400" : "text-rose-400"
+                            lineProfit >= 0
+                              ? "text-emerald-400"
+                              : "text-rose-400"
                           }`}
                         >
                           Item Profit: {lineProfit >= 0 ? "+" : ""}
@@ -607,18 +676,18 @@ export default function SalesClient({
               })}
             </div>
 
-            {/* Discount & Payment Method */}
+            {/* Discount & Note */}
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                   Discount (MMK)
                 </label>
-                <input
+                <Input
                   type="number"
                   min={0}
                   value={discount}
                   onChange={(e) => setDiscount(e.target.value)}
-                  className="w-full px-3.5 py-2 bg-[#0E111B] border border-[#2B324B] rounded-2xl font-mono text-sm text-slate-100"
+                  className="rounded-2xl bg-[#0E111B] border-[#2B324B] font-mono text-slate-100"
                 />
               </div>
 
@@ -626,27 +695,75 @@ export default function SalesClient({
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                   Note (Optional)
                 </label>
-                <input
-                  type="text"
+                <Input
                   placeholder="Optional remark"
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
-                  className="w-full px-3.5 py-2 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
+                  className="rounded-2xl bg-[#0E111B] border-[#2B324B] text-slate-100"
                 />
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Received Via
+            {/* Payment Status & Amount */}
+            <div className="space-y-3 pt-1">
+              <label className="block text-xs font-semibold text-slate-300">
+                Payment Status
               </label>
-              <PaymentMethodPicker
-                value={paymentMethod}
-                onChange={setPaymentMethod}
-              />
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: "FULL", label: "Full Paid" },
+                    { id: "PARTIAL", label: "Partial Paid" },
+                    { id: "UNPAID", label: "Unpaid (Credit)" },
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setPaidMode(m.id)}
+                    className={`py-2 px-2.5 rounded-xl text-xs font-semibold border transition-all ${
+                      paidMode === m.id
+                        ? "bg-rose-500/20 text-rose-200 border-rose-500/50"
+                        : "bg-[#0E111B] text-slate-400 border-[#2B324B] hover:text-slate-200"
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+
+              {paidMode === "PARTIAL" && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                    Paid Amount Now (MMK)
+                  </label>
+                  <Input
+                    type="number"
+                    required
+                    min={1}
+                    max={cartGrandTotal}
+                    placeholder="Enter partial amount..."
+                    value={partialPaidInput}
+                    onChange={(e) => setPartialPaidInput(e.target.value)}
+                    className="rounded-2xl bg-[#0E111B] border-[#2B324B] font-mono text-slate-100"
+                  />
+                </div>
+              )}
+
+              {computedPaidNow > 0 && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                    Received Via
+                  </label>
+                  <PaymentMethodPicker
+                    value={paymentMethod}
+                    onChange={setPaymentMethod}
+                  />
+                </div>
+              )}
             </div>
 
-            {/* Live Profit Summary Box */}
+            {/* Live Profit & Due Summary Box */}
             <div className="rounded-2xl bg-[#0E111B] border border-[#2B324B] p-4 space-y-2 text-xs">
               <div className="flex justify-between text-slate-400">
                 <span>Total Selling Amount</span>
@@ -655,16 +772,24 @@ export default function SalesClient({
                 </span>
               </div>
               <div className="flex justify-between text-slate-400">
-                <span>Total Product Cost</span>
-                <span className="font-mono text-slate-300">
-                  -{formatMMK(cartCost)}
+                <span>Paid Now</span>
+                <span className="font-mono text-emerald-300">
+                  {formatMMK(computedPaidNow)}
                 </span>
               </div>
+              {computedDue > 0 && (
+                <div className="flex justify-between text-amber-300 font-semibold">
+                  <span>Added to Customer Due</span>
+                  <span className="font-mono">{formatMMK(computedDue)}</span>
+                </div>
+              )}
               <div className="flex justify-between pt-2 border-t border-[#252B42] font-bold text-sm">
-                <span className="text-emerald-300">Net Profit Earned</span>
+                <span className="text-emerald-300">Gross Profit Earned</span>
                 <span
                   className={`font-mono ${
-                    cartEstimatedProfit >= 0 ? "text-emerald-400" : "text-rose-400"
+                    cartEstimatedProfit >= 0
+                      ? "text-emerald-400"
+                      : "text-rose-400"
                   }`}
                 >
                   {cartEstimatedProfit >= 0 ? "+" : ""}
@@ -673,26 +798,20 @@ export default function SalesClient({
               </div>
             </div>
 
-            <button
+            <Button
               type="submit"
               disabled={isPending || lines.length === 0}
-              className="w-full py-3 bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 disabled:opacity-50 text-white font-semibold rounded-2xl transition-all"
+              className="w-full py-5 rounded-2xl bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white font-semibold"
             >
               {isPending ? (
                 <Loader2 className="w-4 h-4 animate-spin mx-auto" />
               ) : (
                 "Complete Sale"
               )}
-            </button>
+            </Button>
           </form>
         )}
       </BottomDrawer>
-
-      {/* Receipt / Voucher Viewer */}
-      <VoucherCard
-        voucher={selectedVoucher}
-        onClose={() => setSelectedVoucher(null)}
-      />
     </div>
   );
 }

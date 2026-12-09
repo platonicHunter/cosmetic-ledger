@@ -1,0 +1,605 @@
+"use client";
+
+import Link from "next/link";
+import { useState, useTransition } from "react";
+import { toast } from "sonner";
+import {
+  updateCustomerAction,
+  createCustomerPaymentAction,
+  deleteCustomerPaymentAction,
+} from "@/actions/customer.actions";
+import BottomDrawer from "@/components/shared/BottomDrawer";
+import DatePicker from "@/components/shared/DatePicker";
+import PaymentMethodPicker from "@/components/shared/PaymentMethodPicker";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent } from "@/components/ui/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
+  formatMMK,
+  getPaymentMethodMeta,
+  type PaymentMethodValue,
+} from "@/lib/constants";
+import { formatDateShort } from "@/lib/date";
+import { ArrowLeft, Pencil, Wallet, Trash2, Phone } from "lucide-react";
+
+type OrderRow = {
+  id: string;
+  date: string;
+  createdAt: string;
+  totalAmount: number;
+  paidAmount: number;
+  status: string;
+  note: string | null;
+  itemsSummary: string;
+  hasLinkedPayments: boolean;
+};
+
+type PaymentRow = {
+  id: string;
+  date: string;
+  createdAt: string;
+  amount: number;
+  paymentMethod: string;
+  note: string | null;
+  orderId: string | null;
+};
+
+type LedgerEntry = {
+  key: string;
+  date: string;
+  sortTime: string;
+  kind: "OPENING" | "ORDER" | "PAYMENT";
+  title: string;
+  subtitle?: string;
+  taken: number;
+  paid: number;
+  paymentMethod?: string;
+  paymentId?: string;
+  runningBalance: number;
+};
+
+export default function CustomerDetailClient({
+  customer,
+  orders,
+  payments,
+  todayISO,
+}: {
+  customer: {
+    id: string;
+    name: string;
+    phone: string | null;
+    openingBalance: number;
+    note: string | null;
+  };
+  orders: OrderRow[];
+  payments: PaymentRow[];
+  todayISO: string;
+}) {
+  const [editOpen, setEditOpen] = useState(false);
+  const [name, setName] = useState(customer.name);
+  const [phone, setPhone] = useState(customer.phone ?? "");
+  const [openingBalance, setOpeningBalance] = useState(
+    String(customer.openingBalance)
+  );
+  const [note, setNote] = useState(customer.note ?? "");
+
+  const [payOpen, setPayOpen] = useState(false);
+  const [payDate, setPayDate] = useState(todayISO);
+  const [payAmount, setPayAmount] = useState("");
+  const [payMethod, setPayMethod] = useState<PaymentMethodValue>("CASH");
+  const [payNote, setPayNote] = useState("");
+  const [isPending, startTransition] = useTransition();
+
+  const totalOrdered = orders.reduce((s, o) => s + o.totalAmount, 0);
+  const legacyPaid = orders.reduce(
+    (s, o) => s + (!o.hasLinkedPayments && o.paidAmount > 0 ? o.paidAmount : 0),
+    0
+  );
+  const totalPaid = payments.reduce((s, p) => s + p.amount, 0) + legacyPaid;
+  const balanceDue = customer.openingBalance + totalOrdered - totalPaid;
+
+  // Build chronological timeline for running balance
+  const rawEvents: Omit<LedgerEntry, "runningBalance">[] = [];
+
+  if (customer.openingBalance > 0) {
+    rawEvents.push({
+      key: "opening",
+      date: "0000-00-00",
+      sortTime: "0000-00-00T00:00:00Z",
+      kind: "OPENING",
+      title: "Opening Balance",
+      subtitle: "Brought forward",
+      taken: customer.openingBalance,
+      paid: 0,
+    });
+  }
+
+  for (const o of orders) {
+    rawEvents.push({
+      key: `order-${o.id}`,
+      date: o.date,
+      sortTime: o.createdAt,
+      kind: "ORDER",
+      title: `Order #${o.id.slice(-5).toUpperCase()}`,
+      subtitle: o.itemsSummary + (o.note ? ` • ${o.note}` : ""),
+      taken: o.totalAmount,
+      paid: !o.hasLinkedPayments ? o.paidAmount : 0,
+    });
+  }
+
+  for (const p of payments) {
+    rawEvents.push({
+      key: `pay-${p.id}`,
+      date: p.date,
+      sortTime: p.createdAt,
+      kind: "PAYMENT",
+      title: p.orderId ? "Order Payment" : "Payment Received",
+      subtitle: p.note || undefined,
+      taken: 0,
+      paid: p.amount,
+      paymentMethod: p.paymentMethod,
+      paymentId: p.id,
+    });
+  }
+
+  rawEvents.sort((a, b) => {
+    const dateCmp = a.date.localeCompare(b.date);
+    if (dateCmp !== 0) return dateCmp;
+    return a.sortTime.localeCompare(b.sortTime);
+  });
+
+  let running = 0;
+  const timeline: LedgerEntry[] = rawEvents
+    .map((ev) => {
+      running = running + ev.taken - ev.paid;
+      return { ...ev, runningBalance: running };
+    })
+    .reverse();
+
+  function handleUpdate(e: React.FormEvent) {
+    e.preventDefault();
+    startTransition(async () => {
+      const res = await updateCustomerAction(customer.id, {
+        name,
+        phone,
+        openingBalance: Number(openingBalance || 0),
+        note,
+      });
+      if (res?.error) toast.error(res.error);
+      else {
+        toast.success("Customer updated");
+        setEditOpen(false);
+      }
+    });
+  }
+
+  function handleReceivePayment(e: React.FormEvent) {
+    e.preventDefault();
+    startTransition(async () => {
+      const res = await createCustomerPaymentAction({
+        customerId: customer.id,
+        date: payDate,
+        amount: Number(payAmount),
+        paymentMethod: payMethod,
+        note: payNote,
+      });
+      if (res?.error) toast.error(res.error);
+      else {
+        toast.success("Payment recorded");
+        setPayOpen(false);
+        setPayAmount("");
+        setPayNote("");
+      }
+    });
+  }
+
+  return (
+    <div className="max-w-5xl mx-auto space-y-6">
+      {/* Top Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-fade-up">
+        <div className="space-y-1">
+          <Link
+            href="/customers"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hover:text-rose-300 transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back to Customers</span>
+          </Link>
+          <h1 className="text-2xl font-bold text-white">{customer.name}</h1>
+          <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400">
+            {customer.phone && (
+              <span className="inline-flex items-center gap-1 font-mono">
+                <Phone className="w-3 h-3" />
+                {customer.phone}
+              </span>
+            )}
+            {customer.note && <span>{customer.note}</span>}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setEditOpen(true)}
+            className="rounded-2xl bg-[#171B2B] hover:bg-[#1F253B] text-slate-200 border-[#2C334D]"
+          >
+            <Pencil className="w-3.5 h-3.5 mr-1.5" />
+            Edit
+          </Button>
+          <Button
+            type="button"
+            onClick={() => {
+              setPayDate(todayISO);
+              setPayAmount(balanceDue > 0 ? String(balanceDue) : "");
+              setPayMethod("CASH");
+              setPayNote("");
+              setPayOpen(true);
+            }}
+            className="rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white"
+          >
+            <Wallet className="w-3.5 h-3.5 mr-1.5" />
+            Receive Payment
+          </Button>
+        </div>
+      </div>
+
+      {/* Balance Strip */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 animate-fade-up delay-75">
+        <Card className="bg-[#171B2B] border-[#2C334D] rounded-2xl">
+          <CardContent className="p-4">
+            <p className="text-xs text-slate-400">Opening Balance</p>
+            <p className="font-mono text-base font-bold text-slate-200 mt-1">
+              {formatMMK(customer.openingBalance)}
+            </p>
+          </CardContent>
+        </Card>
+        <Card className="bg-[#171B2B] border-[#2C334D] rounded-2xl">
+          <CardContent className="p-4">
+            <p className="text-xs text-slate-400">Total Taken</p>
+            <p className="font-mono text-base font-bold text-white mt-1">
+              {formatMMK(totalOrdered)}
+            </p>
+          </CardContent>
+        </Card>
+        <Card className="bg-[#171B2B] border-[#2C334D] rounded-2xl">
+          <CardContent className="p-4">
+            <p className="text-xs text-slate-400">Total Paid</p>
+            <p className="font-mono text-base font-bold text-emerald-300 mt-1">
+              {formatMMK(totalPaid)}
+            </p>
+          </CardContent>
+        </Card>
+        <Card className="bg-[#171B2B] border-amber-500/45 rounded-2xl">
+          <CardContent className="p-4">
+            <p className="text-xs text-slate-400">Remaining Due</p>
+            <p className="font-mono text-base font-bold text-amber-300 mt-1">
+              {formatMMK(balanceDue)}
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Tabs: Timeline / Orders / Payments */}
+      <Tabs defaultValue="timeline" className="space-y-4 animate-fade-up delay-150">
+        <TabsList className="bg-[#111420] border border-[#262C42] rounded-2xl p-1 h-auto">
+          <TabsTrigger
+            value="timeline"
+            className="rounded-xl text-xs px-4 py-2 data-[state=active]:bg-[#1D2338] data-[state=active]:text-white"
+          >
+            Day-by-Day Ledger ({timeline.length})
+          </TabsTrigger>
+          <TabsTrigger
+            value="orders"
+            className="rounded-xl text-xs px-4 py-2 data-[state=active]:bg-[#1D2338] data-[state=active]:text-white"
+          >
+            Orders ({orders.length})
+          </TabsTrigger>
+          <TabsTrigger
+            value="payments"
+            className="rounded-xl text-xs px-4 py-2 data-[state=active]:bg-[#1D2338] data-[state=active]:text-white"
+          >
+            Payments ({payments.length})
+          </TabsTrigger>
+        </TabsList>
+
+        {/* Tab 1: Combined Running Ledger */}
+        <TabsContent value="timeline">
+          <Card className="bg-[#171B2B] border-[#2C334D] rounded-3xl overflow-hidden">
+            {timeline.length === 0 ? (
+              <CardContent className="p-8 text-center text-sm text-slate-400">
+                No transactions yet.
+              </CardContent>
+            ) : (
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow className="border-[#262C42] hover:bg-transparent">
+                      <TableHead className="text-slate-400">Date</TableHead>
+                      <TableHead className="text-slate-400">Details</TableHead>
+                      <TableHead className="text-right text-slate-400">
+                        Taken (+)
+                      </TableHead>
+                      <TableHead className="text-right text-slate-400">
+                        Paid (-)
+                      </TableHead>
+                      <TableHead className="text-right text-slate-400">
+                        Balance
+                      </TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {timeline.map((row) => {
+                      const payMeta = row.paymentMethod
+                        ? getPaymentMethodMeta(row.paymentMethod)
+                        : null;
+                      return (
+                        <TableRow
+                          key={row.key}
+                          className="border-[#262C42] hover:bg-[#1C2134]"
+                        >
+                          <TableCell className="whitespace-nowrap text-xs text-slate-300">
+                            {row.date === "0000-00-00"
+                              ? "Opening"
+                              : formatDateShort(row.date)}
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-semibold text-sm text-white">
+                                {row.title}
+                              </span>
+                              {payMeta && (
+                                <Badge
+                                  variant="outline"
+                                  className={`text-[10px] ${payMeta.badgeClass}`}
+                                >
+                                  {payMeta.shortLabel}
+                                </Badge>
+                              )}
+                            </div>
+                            {row.subtitle && (
+                              <p className="text-xs text-slate-400 mt-0.5 max-w-md truncate">
+                                {row.subtitle}
+                              </p>
+                            )}
+                          </TableCell>
+                          <TableCell className="text-right font-mono text-sm text-slate-100">
+                            {row.taken > 0 ? formatMMK(row.taken) : "—"}
+                          </TableCell>
+                          <TableCell className="text-right font-mono text-sm text-emerald-400">
+                            {row.paid > 0 ? `-${formatMMK(row.paid)}` : "—"}
+                          </TableCell>
+                          <TableCell className="text-right font-mono text-sm font-bold text-amber-300">
+                            {formatMMK(row.runningBalance)}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+          </Card>
+        </TabsContent>
+
+        {/* Tab 2: Orders Only */}
+        <TabsContent value="orders">
+          <div className="space-y-2.5">
+            {orders.length === 0 ? (
+              <Card className="bg-[#171B2B] border-[#2C334D] rounded-3xl">
+                <CardContent className="p-8 text-center text-sm text-slate-400">
+                  No orders recorded for this customer.
+                </CardContent>
+              </Card>
+            ) : (
+              orders.map((o) => (
+                <Card
+                  key={o.id}
+                  className="bg-[#171B2B] border-[#2C334D] rounded-2xl"
+                >
+                  <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-sm text-white">
+                          {formatDateShort(o.date)}
+                        </span>
+                        <Badge
+                          variant="outline"
+                          className={`text-[10px] ${
+                            o.status === "PAID"
+                              ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/35"
+                              : o.status === "PARTIAL"
+                              ? "bg-amber-500/15 text-amber-300 border-amber-500/35"
+                              : "bg-rose-500/15 text-rose-300 border-rose-500/35"
+                          }`}
+                        >
+                          {o.status}
+                        </Badge>
+                      </div>
+                      <p className="text-xs text-slate-400 mt-1">
+                        {o.itemsSummary}
+                      </p>
+                    </div>
+                    <div className="text-right font-mono">
+                      <p className="font-bold text-sm text-white">
+                        {formatMMK(o.totalAmount)}
+                      </p>
+                      <p className="text-xs text-slate-400">
+                        Paid at sale: {formatMMK(o.paidAmount)}
+                      </p>
+                    </div>
+                  </CardContent>
+                </Card>
+              ))
+            )}
+          </div>
+        </TabsContent>
+
+        {/* Tab 3: Payments Only */}
+        <TabsContent value="payments">
+          <div className="space-y-2.5">
+            {payments.length === 0 ? (
+              <Card className="bg-[#171B2B] border-[#2C334D] rounded-3xl">
+                <CardContent className="p-8 text-center text-sm text-slate-400">
+                  No payments recorded yet.
+                </CardContent>
+              </Card>
+            ) : (
+              payments.map((p) => {
+                const meta = getPaymentMethodMeta(p.paymentMethod);
+                return (
+                  <Card
+                    key={p.id}
+                    className="bg-[#171B2B] border-[#2C334D] rounded-2xl"
+                  >
+                    <CardContent className="p-4 flex items-center justify-between gap-3">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-bold text-sm text-emerald-300">
+                            {formatMMK(p.amount)}
+                          </span>
+                          <Badge
+                            variant="outline"
+                            className={`text-[10px] ${meta.badgeClass}`}
+                          >
+                            {meta.shortLabel}
+                          </Badge>
+                        </div>
+                        <p className="text-xs text-slate-400 mt-0.5">
+                          {formatDateShort(p.date)}
+                          {p.note ? ` • ${p.note}` : ""}
+                        </p>
+                      </div>
+
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        disabled={isPending}
+                        onClick={() => {
+                          if (!confirm("Void this payment entry?")) return;
+                          startTransition(async () => {
+                            const res = await deleteCustomerPaymentAction(p.id);
+                            if (res?.error) toast.error(res.error);
+                            else toast.success("Payment voided");
+                          });
+                        }}
+                        className="h-8 w-8 rounded-xl text-slate-400 hover:text-rose-400 hover:bg-rose-500/15"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </Button>
+                    </CardContent>
+                  </Card>
+                );
+              })
+            )}
+          </div>
+        </TabsContent>
+      </Tabs>
+
+      {/* Edit Customer Drawer */}
+      <BottomDrawer
+        open={editOpen}
+        onClose={() => setEditOpen(false)}
+        title="Edit Customer"
+      >
+        <form onSubmit={handleUpdate} className="space-y-4">
+          <Input
+            required
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            className="rounded-2xl bg-[#0E111B] border-[#2B324B] text-slate-100"
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <Input
+              placeholder="Phone"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              className="rounded-2xl bg-[#0E111B] border-[#2B324B] text-slate-100"
+            />
+            <Input
+              type="number"
+              min={0}
+              value={openingBalance}
+              onChange={(e) => setOpeningBalance(e.target.value)}
+              className="rounded-2xl bg-[#0E111B] border-[#2B324B] font-mono text-slate-100"
+            />
+          </div>
+          <Input
+            placeholder="Note"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            className="rounded-2xl bg-[#0E111B] border-[#2B324B] text-slate-100"
+          />
+          <Button
+            type="submit"
+            disabled={isPending}
+            className="w-full py-5 rounded-2xl bg-gradient-to-r from-rose-600 to-pink-600 text-white font-semibold"
+          >
+            Save Changes
+          </Button>
+        </form>
+      </BottomDrawer>
+
+      {/* Receive Payment Drawer */}
+      <BottomDrawer
+        open={payOpen}
+        onClose={() => setPayOpen(false)}
+        title={`Receive Payment — ${customer.name}`}
+        subtitle={`Remaining balance: ${formatMMK(balanceDue)}`}
+      >
+        <form onSubmit={handleReceivePayment} className="space-y-4">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                Payment Date
+              </label>
+              <DatePicker value={payDate} onChange={setPayDate} />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                Amount (MMK)
+              </label>
+              <Input
+                type="number"
+                required
+                min={1}
+                placeholder="0"
+                value={payAmount}
+                onChange={(e) => setPayAmount(e.target.value)}
+                className="rounded-2xl bg-[#0E111B] border-[#2B324B] font-mono text-slate-100 h-10"
+              />
+            </div>
+          </div>
+
+          <PaymentMethodPicker value={payMethod} onChange={setPayMethod} />
+
+          <Input
+            placeholder="Note (optional)"
+            value={payNote}
+            onChange={(e) => setPayNote(e.target.value)}
+            className="rounded-2xl bg-[#0E111B] border-[#2B324B] text-slate-100"
+          />
+
+          <Button
+            type="submit"
+            disabled={isPending}
+            className="w-full py-5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold"
+          >
+            Confirm Payment
+          </Button>
+        </form>
+      </BottomDrawer>
+    </div>
+  );
+}

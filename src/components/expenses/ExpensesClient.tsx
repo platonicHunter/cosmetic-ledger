@@ -1,11 +1,13 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { toast } from "sonner";
 import {
   createExpenseAction,
   deleteExpenseAction,
 } from "@/actions/expense.actions";
 import BottomDrawer from "@/components/shared/BottomDrawer";
+import DatePicker from "@/components/shared/DatePicker";
 import PaymentMethodPicker from "@/components/shared/PaymentMethodPicker";
 import {
   formatMMK,
@@ -43,9 +45,9 @@ export default function ExpensesClient({
   const [date, setDate] = useState(todayISO);
   const [title, setTitle] = useState("");
   const [amount, setAmount] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethodValue>("CASH");
+  const [paymentMethod, setPaymentMethod] =
+    useState<PaymentMethodValue>("CASH");
   const [note, setNote] = useState("");
-  const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [isPending, startTransition] = useTransition();
 
   const currentMonth = todayISO.slice(0, 7);
@@ -56,7 +58,6 @@ export default function ExpensesClient({
 
   function handleCreate(e: React.FormEvent) {
     e.preventDefault();
-    setMsg(null);
     startTransition(async () => {
       const res = await createExpenseAction({
         date,
@@ -66,13 +67,13 @@ export default function ExpensesClient({
         note,
       });
       if (res?.error) {
-        setMsg({ type: "err", text: res.error });
+        toast.error(res.error);
       } else {
         setAddOpen(false);
         setTitle("");
         setAmount("");
         setNote("");
-        setMsg({ type: "ok", text: "Expense recorded" });
+        toast.success("Expense recorded");
       }
     });
   }
@@ -85,7 +86,8 @@ export default function ExpensesClient({
             Operating Expenses
           </h1>
           <p className="text-sm text-slate-400 mt-0.5">
-            Track packaging, delivery, ads, and overhead costs deducted from net profit
+            Track packaging, delivery, ads, and overhead costs deducted from net
+            profit
           </p>
         </div>
 
@@ -119,23 +121,11 @@ export default function ExpensesClient({
         </div>
       </div>
 
-      {msg && (
-        <div
-          className={`text-sm font-medium px-4 py-3 rounded-2xl ${
-            msg.type === "ok"
-              ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/40"
-              : "bg-rose-500/15 text-rose-300 border border-rose-500/40"
-          }`}
-        >
-          {msg.text}
-        </div>
-      )}
-
       {/* Expense List */}
       <div className="space-y-3 animate-fade-up delay-150">
         {expenses.length === 0 ? (
           <div className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-8 text-center space-y-2">
-            <Receipt className="w-8 h-8 text-slate-500 mx-auto" />
+            <Receipt className="w-8 h-8 text-rose-400 mx-auto" />
             <p className="text-sm text-slate-400">No expenses recorded yet.</p>
           </div>
         ) : (
@@ -157,10 +147,12 @@ export default function ExpensesClient({
                       {payMeta.shortLabel}
                     </span>
                   </div>
-                  <p className="text-xs text-slate-400 flex items-center gap-1.5">
-                    <Calendar className="w-3 h-3" />
+                  <p className="text-xs text-slate-300 flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5 text-rose-400" />
                     <span>{formatDateShort(exp.date)}</span>
-                    {exp.note && <span>• {exp.note}</span>}
+                    {exp.note && (
+                      <span className="text-slate-400">• {exp.note}</span>
+                    )}
                   </p>
                 </div>
 
@@ -175,10 +167,11 @@ export default function ExpensesClient({
                       if (!confirm("Delete this expense record?")) return;
                       startTransition(async () => {
                         const res = await deleteExpenseAction(exp.id);
-                        if (res?.error) setMsg({ type: "err", text: res.error });
+                        if (res?.error) toast.error(res.error);
+                        else toast.success("Expense deleted");
                       });
                     }}
-                    className="p-2 rounded-xl text-slate-400 hover:text-rose-400 hover:bg-rose-500/15 transition-colors"
+                    className="p-2 rounded-xl text-slate-300 hover:text-rose-400 hover:bg-rose-500/15 transition-colors"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -228,13 +221,7 @@ export default function ExpensesClient({
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                 Date
               </label>
-              <input
-                type="date"
-                required
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-xs text-slate-100"
-              />
+              <DatePicker value={date} onChange={setDate} />
             </div>
 
             <div>
@@ -248,7 +235,7 @@ export default function ExpensesClient({
                 placeholder="5000"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl font-mono text-sm text-slate-100"
+                className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl font-mono text-sm text-slate-100 h-10"
               />
             </div>
           </div>

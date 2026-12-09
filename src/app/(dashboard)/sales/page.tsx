@@ -11,14 +11,14 @@ export default async function SalesPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
 
-  const [orders, products, stockInSums, adjustmentSums, soldSums] =
+  const [orders, products, customers, stockInSums, adjustmentSums, soldSums] =
     await Promise.all([
       prisma.order.findMany({
         where: { userId: user.id, deletedAt: null },
         orderBy: [{ orderDate: "desc" }, { createdAt: "desc" }],
         take: 100,
         include: {
-          customer: { select: { name: true } },
+          customer: { select: { id: true, name: true } },
           items: {
             include: { product: { select: { name: true } } },
           },
@@ -27,6 +27,11 @@ export default async function SalesPage() {
       prisma.product.findMany({
         where: { userId: user.id, isArchived: false },
         orderBy: { name: "asc" },
+      }),
+      prisma.customer.findMany({
+        where: { userId: user.id, isArchived: false },
+        orderBy: { name: "asc" },
+        select: { id: true, name: true, phone: true },
       }),
       prisma.stockIn.groupBy({
         by: ["productId"],
@@ -68,10 +73,13 @@ export default async function SalesPage() {
     return {
       id: o.id,
       orderDate: o.orderDate,
+      customerId: o.customer.id,
       customerName: o.customer.name,
       subtotal: o.subtotal,
       discount: o.discount,
       totalAmount: o.totalAmount,
+      paidAmount: o.paidAmount,
+      status: o.status,
       totalCost,
       profit: o.totalAmount - totalCost,
       paymentMethod: o.paymentMethod,
@@ -92,6 +100,7 @@ export default async function SalesPage() {
     <SalesClient
       orders={saleRows}
       products={sellableProducts}
+      customers={customers}
       todayISO={getTodayYangonISO()}
     />
   );

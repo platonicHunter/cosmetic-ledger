@@ -2,12 +2,14 @@
 
 import Link from "next/link";
 import { useState, useTransition } from "react";
+import { toast } from "sonner";
 import {
   updateSupplierAction,
   createSupplierPaymentAction,
   deleteSupplierPaymentAction,
 } from "@/actions/supplier.actions";
 import BottomDrawer from "@/components/shared/BottomDrawer";
+import DatePicker from "@/components/shared/DatePicker";
 import PaymentMethodPicker from "@/components/shared/PaymentMethodPicker";
 import {
   formatMMK,
@@ -15,13 +17,7 @@ import {
   type PaymentMethodValue,
 } from "@/lib/constants";
 import { formatDateShort } from "@/lib/date";
-import {
-  ArrowLeft,
-  Pencil,
-  Wallet,
-  Trash2,
-  Phone,
-} from "lucide-react";
+import { ArrowLeft, Pencil, Wallet, Trash2, Phone } from "lucide-react";
 
 type StockInRow = {
   id: string;
@@ -62,7 +58,7 @@ export default function SupplierDetailClient({
   const [name, setName] = useState(supplier.name);
   const [phone, setPhone] = useState(supplier.phone ?? "");
   const [openingBalance, setOpeningBalance] = useState(
-    String(supplier.openingBalance)
+    String(supplier.openingBalance),
   );
   const [note, setNote] = useState(supplier.note ?? "");
 
@@ -71,7 +67,6 @@ export default function SupplierDetailClient({
   const [payAmount, setPayAmount] = useState("");
   const [payMethod, setPayMethod] = useState<PaymentMethodValue>("CASH");
   const [payNote, setPayNote] = useState("");
-  const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [isPending, startTransition] = useTransition();
 
   const totalPurchased = stockIns.reduce((s, r) => s + r.totalCost, 0);
@@ -88,10 +83,10 @@ export default function SupplierDetailClient({
         note,
       });
       if (res?.error) {
-        setMsg({ type: "err", text: res.error });
+        toast.error(res.error);
       } else {
         setEditOpen(false);
-        setMsg({ type: "ok", text: "Supplier updated" });
+        toast.success("Supplier updated");
       }
     });
   }
@@ -107,12 +102,12 @@ export default function SupplierDetailClient({
         note: payNote,
       });
       if (res?.error) {
-        setMsg({ type: "err", text: res.error });
+        toast.error(res.error);
       } else {
         setPayOpen(false);
         setPayAmount("");
         setPayNote("");
-        setMsg({ type: "ok", text: "Payment recorded" });
+        toast.success("Payment recorded");
       }
     });
   }
@@ -131,8 +126,8 @@ export default function SupplierDetailClient({
           <h1 className="text-2xl font-bold text-white">{supplier.name}</h1>
           <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400">
             {supplier.phone && (
-              <span className="inline-flex items-center gap-1 font-mono">
-                <Phone className="w-3 h-3" />
+              <span className="inline-flex items-center gap-1 font-mono text-slate-300">
+                <Phone className="w-3 h-3 text-rose-400" />
                 {supplier.phone}
               </span>
             )}
@@ -193,27 +188,16 @@ export default function SupplierDetailClient({
         </div>
       </div>
 
-      {msg && (
-        <div
-          className={`text-sm font-medium px-4 py-3 rounded-2xl ${
-            msg.type === "ok"
-              ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/40"
-              : "bg-rose-500/15 text-rose-300 border border-rose-500/40"
-          }`}
-        >
-          {msg.text}
-        </div>
-      )}
-
       {/* Two-Column History */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 animate-fade-up delay-150">
-        {/* Stock-In History */}
         <div className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-5 space-y-3.5">
           <h2 className="font-bold text-base text-white">
             Stock-In Invoices ({stockIns.length})
           </h2>
           {stockIns.length === 0 ? (
-            <p className="text-xs text-slate-400 py-4">No stock-in records yet.</p>
+            <p className="text-xs text-slate-400 py-4">
+              No stock-in records yet.
+            </p>
           ) : (
             <div className="space-y-2.5">
               {stockIns.map((si) => (
@@ -242,13 +226,14 @@ export default function SupplierDetailClient({
           )}
         </div>
 
-        {/* Payments History */}
         <div className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-5 space-y-3.5">
           <h2 className="font-bold text-base text-white">
             Payments Made ({payments.length})
           </h2>
           {payments.length === 0 ? (
-            <p className="text-xs text-slate-400 py-4">No payments recorded yet.</p>
+            <p className="text-xs text-slate-400 py-4">
+              No payments recorded yet.
+            </p>
           ) : (
             <div className="space-y-2.5">
               {payments.map((p) => {
@@ -282,10 +267,11 @@ export default function SupplierDetailClient({
                         if (!confirm("Void this supplier payment?")) return;
                         startTransition(async () => {
                           const res = await deleteSupplierPaymentAction(p.id);
-                          if (res?.error) setMsg({ type: "err", text: res.error });
+                          if (res?.error) toast.error(res.error);
+                          else toast.success("Payment voided");
                         });
                       }}
-                      className="p-2 rounded-xl text-slate-400 hover:text-rose-400 hover:bg-rose-500/15 transition-colors"
+                      className="p-2 rounded-xl text-slate-300 hover:text-rose-400 hover:bg-rose-500/15 transition-colors"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -352,22 +338,26 @@ export default function SupplierDetailClient({
       >
         <form onSubmit={handlePay} className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
-            <input
-              type="date"
-              required
-              value={payDate}
-              onChange={(e) => setPayDate(e.target.value)}
-              className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-xs text-slate-100"
-            />
-            <input
-              type="number"
-              required
-              min={1}
-              placeholder="Amount"
-              value={payAmount}
-              onChange={(e) => setPayAmount(e.target.value)}
-              className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl font-mono text-sm text-slate-100"
-            />
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                Payment Date
+              </label>
+              <DatePicker value={payDate} onChange={setPayDate} />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                Amount (MMK)
+              </label>
+              <input
+                type="number"
+                required
+                min={1}
+                placeholder="Amount"
+                value={payAmount}
+                onChange={(e) => setPayAmount(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl font-mono text-sm text-slate-100 h-10"
+              />
+            </div>
           </div>
           <PaymentMethodPicker value={payMethod} onChange={setPayMethod} />
           <input

@@ -52,9 +52,18 @@
 }
 
 @keyframes shake {
-  0%, 100% { transform: translateX(0); }
-  20%, 60% { transform: translateX(-5px); }
-  40%, 80% { transform: translateX(5px); }
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20%,
+  60% {
+    transform: translateX(-5px);
+  }
+  40%,
+  80% {
+    transform: translateX(5px);
+  }
 }
 
 .animate-fade-up {
@@ -145,38 +154,39 @@
 
 :root,
 .dark {
-  --background: #0B0D14;
-  --foreground: #F1F5F9;
-  --card: #171B2B;
-  --card-foreground: #F1F5F9;
-  --popover: #171B2B;
-  --popover-foreground: #F1F5F9;
-  --primary: #E11D48;
-  --primary-foreground: #FFFFFF;
-  --secondary: #1F2438;
-  --secondary-foreground: #E2E8F0;
-  --muted: #0F121D;
-  --muted-foreground: #94A3B8;
+  color-scheme: dark;
+  --background: #0b0d14;
+  --foreground: #f1f5f9;
+  --card: #171b2b;
+  --card-foreground: #f1f5f9;
+  --popover: #171b2b;
+  --popover-foreground: #f1f5f9;
+  --primary: #e11d48;
+  --primary-foreground: #ffffff;
+  --secondary: #1f2438;
+  --secondary-foreground: #e2e8f0;
+  --muted: #0f121d;
+  --muted-foreground: #94a3b8;
   --accent: #232940;
-  --accent-foreground: #FDA4AF;
-  --destructive: #F43F5E;
-  --border: #2C334D;
-  --input: #282F47;
-  --ring: #F43F5E;
-  --chart-1: #F43F5E;
-  --chart-2: #10B981;
-  --chart-3: #F59E0B;
-  --chart-4: #6366F1;
-  --chart-5: #06B6D4;
+  --accent-foreground: #fda4af;
+  --destructive: #f43f5e;
+  --border: #2c334d;
+  --input: #282f47;
+  --ring: #f43f5e;
+  --chart-1: #f43f5e;
+  --chart-2: #10b981;
+  --chart-3: #f59e0b;
+  --chart-4: #6366f1;
+  --chart-5: #06b6d4;
   --radius: 0.75rem;
   --sidebar: #111420;
-  --sidebar-foreground: #F1F5F9;
-  --sidebar-primary: #E11D48;
-  --sidebar-primary-foreground: #FFFFFF;
-  --sidebar-accent: #1C2134;
-  --sidebar-accent-foreground: #FFFFFF;
-  --sidebar-border: #262C42;
-  --sidebar-ring: #F43F5E;
+  --sidebar-foreground: #f1f5f9;
+  --sidebar-primary: #e11d48;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #1c2134;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #262c42;
+  --sidebar-ring: #f43f5e;
 }
 
 @layer base {
@@ -184,7 +194,7 @@
     @apply border-border outline-ring/50;
   }
   body {
-    background-color: #0B0D14;
-    color: #F1F5F9;
+    background-color: #0b0d14;
+    color: #f1f5f9;
   }
 }

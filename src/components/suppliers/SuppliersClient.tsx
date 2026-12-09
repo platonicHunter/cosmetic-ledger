@@ -2,12 +2,14 @@
 
 import Link from "next/link";
 import { useState, useTransition } from "react";
+import { toast } from "sonner";
 import {
   createSupplierAction,
   createSupplierPaymentAction,
   toggleArchiveSupplierAction,
 } from "@/actions/supplier.actions";
 import BottomDrawer from "@/components/shared/BottomDrawer";
+import DatePicker from "@/components/shared/DatePicker";
 import PaymentMethodPicker from "@/components/shared/PaymentMethodPicker";
 import { formatMMK, type PaymentMethodValue } from "@/lib/constants";
 import {
@@ -42,7 +44,6 @@ export default function SuppliersClient({
 }) {
   const [search, setSearch] = useState("");
   const [showArchived, setShowArchived] = useState(false);
-  const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [isPending, startTransition] = useTransition();
 
   // Create Supplier Drawer
@@ -62,7 +63,7 @@ export default function SuppliersClient({
   const activeSuppliers = suppliers.filter((s) => !s.isArchived);
   const totalPayable = activeSuppliers.reduce(
     (sum, s) => sum + Math.max(0, s.balanceDue),
-    0
+    0,
   );
 
   const visible = suppliers.filter((s) => {
@@ -80,7 +81,6 @@ export default function SuppliersClient({
 
   function handleCreate(e: React.FormEvent) {
     e.preventDefault();
-    setMsg(null);
     startTransition(async () => {
       const res = await createSupplierAction({
         name,
@@ -89,14 +89,14 @@ export default function SuppliersClient({
         note,
       });
       if (res?.error) {
-        setMsg({ type: "err", text: res.error });
+        toast.error(res.error);
       } else {
         setAddOpen(false);
         setName("");
         setPhone("");
         setOpeningBalance("0");
         setNote("");
-        setMsg({ type: "ok", text: "Supplier added successfully" });
+        toast.success("Supplier added successfully");
       }
     });
   }
@@ -104,7 +104,6 @@ export default function SuppliersClient({
   function handlePay(e: React.FormEvent) {
     e.preventDefault();
     if (!payTarget) return;
-    setMsg(null);
     startTransition(async () => {
       const res = await createSupplierPaymentAction({
         supplierId: payTarget.id,
@@ -114,15 +113,12 @@ export default function SuppliersClient({
         note: payNote,
       });
       if (res?.error) {
-        setMsg({ type: "err", text: res.error });
+        toast.error(res.error);
       } else {
+        toast.success(`Payment recorded for ${payTarget.name}`);
         setPayTarget(null);
         setPayAmount("");
         setPayNote("");
-        setMsg({
-          type: "ok",
-          text: `Payment recorded for ${payTarget.name}`,
-        });
       }
     });
   }
@@ -136,7 +132,8 @@ export default function SuppliersClient({
             Suppliers
           </h1>
           <p className="text-sm text-slate-400 mt-0.5">
-            Track supplier purchase totals, payments, and remaining payable balances
+            Track supplier purchase totals, payments, and remaining payable
+            balances
           </p>
         </div>
 
@@ -153,7 +150,7 @@ export default function SuppliersClient({
       {/* Overview Cards */}
       <div className="grid grid-cols-2 gap-3.5 animate-fade-up delay-75">
         <div className="bg-[#171B2B] border border-[#2C334D] rounded-2xl p-4 flex items-center gap-3.5">
-          <div className="p-2.5 rounded-xl bg-[#0F121D] border border-[#282F47] text-slate-300 hidden sm:block">
+          <div className="p-2.5 rounded-xl bg-[#0F121D] border border-[#282F47] text-rose-400 hidden sm:block">
             <Truck className="w-5 h-5" />
           </div>
           <div>
@@ -177,22 +174,10 @@ export default function SuppliersClient({
         </div>
       </div>
 
-      {msg && (
-        <div
-          className={`text-sm font-medium px-4 py-3 rounded-2xl animate-fade-in ${
-            msg.type === "ok"
-              ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/40"
-              : "bg-rose-500/15 text-rose-300 border border-rose-500/40 animate-shake"
-          }`}
-        >
-          {msg.text}
-        </div>
-      )}
-
       {/* Search & Filter */}
       <div className="flex flex-wrap items-center justify-between gap-3 animate-fade-up delay-150">
         <div className="relative flex-1 sm:max-w-xs">
-          <Search className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
           <input
             type="text"
             value={search}
@@ -234,7 +219,7 @@ export default function SuppliersClient({
                     className="font-bold text-base text-white hover:text-rose-300 inline-flex items-center gap-1 transition-colors"
                   >
                     <span>{s.name}</span>
-                    <ArrowUpRight className="w-4 h-4 text-slate-400" />
+                    <ArrowUpRight className="w-4 h-4 text-rose-400" />
                   </Link>
                   <span
                     className={`font-mono text-xs font-bold px-2.5 py-0.5 rounded-full border ${
@@ -251,8 +236,8 @@ export default function SuppliersClient({
 
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400">
                   {s.phone && (
-                    <span className="inline-flex items-center gap-1 font-mono">
-                      <Phone className="w-3 h-3" />
+                    <span className="inline-flex items-center gap-1 font-mono text-slate-300">
+                      <Phone className="w-3 h-3 text-rose-400" />
                       {s.phone}
                     </span>
                   )}
@@ -278,7 +263,9 @@ export default function SuppliersClient({
                     onClick={() => {
                       setPayTarget(s);
                       setPayDate(todayISO);
-                      setPayAmount(s.balanceDue > 0 ? String(s.balanceDue) : "");
+                      setPayAmount(
+                        s.balanceDue > 0 ? String(s.balanceDue) : "",
+                      );
                       setPayMethod("CASH");
                       setPayNote("");
                     }}
@@ -301,10 +288,16 @@ export default function SuppliersClient({
                   onClick={() =>
                     startTransition(async () => {
                       const res = await toggleArchiveSupplierAction(s.id);
-                      if (res?.error) setMsg({ type: "err", text: res.error });
+                      if (res?.error) toast.error(res.error);
+                      else
+                        toast.success(
+                          s.isArchived
+                            ? "Supplier restored"
+                            : "Supplier archived",
+                        );
                     })
                   }
-                  className="p-2 rounded-xl bg-[#0F121D] hover:bg-[#232940] text-slate-400 hover:text-amber-300 border border-[#2C334D] transition-colors"
+                  className="p-2 rounded-xl bg-[#0F121D] hover:bg-[#232940] text-slate-300 hover:text-amber-300 border border-[#2C334D] transition-colors"
                   title={s.isArchived ? "Restore" : "Archive"}
                 >
                   {s.isArchived ? (
@@ -404,13 +397,7 @@ export default function SuppliersClient({
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                 Payment Date
               </label>
-              <input
-                type="date"
-                required
-                value={payDate}
-                onChange={(e) => setPayDate(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-xs text-slate-100 focus:outline-none focus:border-rose-500"
-              />
+              <DatePicker value={payDate} onChange={setPayDate} />
             </div>
 
             <div>
@@ -423,7 +410,7 @@ export default function SuppliersClient({
                 min={1}
                 value={payAmount}
                 onChange={(e) => setPayAmount(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl font-mono text-sm text-slate-100 focus:outline-none focus:border-rose-500"
+                className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl font-mono text-sm text-slate-100 h-10 focus:outline-none focus:border-rose-500"
               />
             </div>
           </div>

@@ -9,6 +9,7 @@ import {
   ShoppingBag,
   Package,
   Truck,
+  Users,
   Receipt,
   ShieldCheck,
   Tags,
@@ -33,6 +34,7 @@ export default function AppShell({ user, children }: Props) {
       : [
           { href: "/", label: "Dashboard", icon: LayoutDashboard },
           { href: "/sales", label: "Sales", icon: ShoppingBag },
+          { href: "/customers", label: "Customers", icon: Users },
           { href: "/products", label: "Products", icon: Package },
           { href: "/suppliers", label: "Suppliers", icon: Truck },
           { href: "/expenses", label: "Expenses", icon: Receipt },
@@ -46,7 +48,6 @@ export default function AppShell({ user, children }: Props) {
       {/* Desktop & Tablet Sidebar */}
       <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 bg-[#111420] border-r border-[#262C42] px-4 py-5 justify-between">
         <div className="space-y-6">
-          {/* Brand Header */}
           <div className="flex items-center gap-3 px-2">
             <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-rose-500 via-pink-600 to-indigo-700 text-white border border-rose-400/30 shadow-md shadow-rose-950/60 shrink-0">
               <Sparkles className="w-5 h-5" />
@@ -56,12 +57,13 @@ export default function AppShell({ user, children }: Props) {
                 Cosmetics Ledger
               </h2>
               <p className="text-[11px] font-medium text-slate-400">
-                {user.role === "ADMIN" ? "Admin Control Console" : "Inventory & POS Suite"}
+                {user.role === "ADMIN"
+                  ? "Admin Control Console"
+                  : "Inventory & POS Suite"}
               </p>
             </div>
           </div>
 
-          {/* Active User Profile Card */}
           <div className="flex items-center gap-3 rounded-2xl bg-[#171B2B] border border-[#2C334D] hover:border-[#3D476B] transition-colors p-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-rose-600 to-pink-700 text-white text-xs font-bold border border-rose-400/30 shrink-0">
               {initials}
@@ -87,7 +89,6 @@ export default function AppShell({ user, children }: Props) {
             </div>
           </div>
 
-          {/* Navigation Links */}
           <nav className="space-y-1.5">
             {navItems.map((item) => {
               const Icon = item.icon;
@@ -122,7 +123,6 @@ export default function AppShell({ user, children }: Props) {
           </nav>
         </div>
 
-        {/* Sign Out Button */}
         <div className="pb-12 md:pb-10">
           <form action={logoutAction}>
             <button
@@ -138,7 +138,6 @@ export default function AppShell({ user, children }: Props) {
 
       {/* Main Content Area */}
       <div className="flex-1 md:pl-64 pb-24 md:pb-10 bg-[#0B0D14]">
-        {/* Mobile Top Bar */}
         <header className="md:hidden sticky top-0 z-20 bg-[#111420]/95 backdrop-blur-xl border-b border-[#262C42] px-4 py-3 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-rose-500 to-indigo-700 text-white border border-rose-400/30">
@@ -153,15 +152,29 @@ export default function AppShell({ user, children }: Props) {
               </p>
             </div>
           </div>
-          <form action={logoutAction}>
-            <button
-              type="submit"
-              className="p-2 rounded-xl text-rose-300 bg-[#181D2E] hover:bg-rose-500/20 border border-[#2C334D] hover:border-rose-500/50 transition-colors"
-              title="Sign Out"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
-          </form>
+          <div className="flex items-center gap-2">
+            {user.role === "USER" && (
+              <Link
+                href="/expenses"
+                className={`px-3 py-1.5 text-xs font-semibold rounded-xl border transition-colors ${
+                  pathname.startsWith("/expenses")
+                    ? "bg-rose-600 text-white border-rose-400/40"
+                    : "bg-[#181D2E] text-slate-200 border-[#2C334D]"
+                }`}
+              >
+                Expenses
+              </Link>
+            )}
+            <form action={logoutAction}>
+              <button
+                type="submit"
+                className="p-2 rounded-xl text-rose-300 bg-[#181D2E] hover:bg-rose-500/20 border border-[#2C334D] hover:border-rose-500/50 transition-colors"
+                title="Sign Out"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            </form>
+          </div>
         </header>
 
         <main className="p-4 sm:p-8">{children}</main>

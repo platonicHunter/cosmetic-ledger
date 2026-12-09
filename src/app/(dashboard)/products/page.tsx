@@ -70,11 +70,15 @@ export default async function ProductsPage() {
     }),
   ]);
 
-  const inMap = new Map(stockInSums.map((s) => [s.productId, s._sum.quantity ?? 0]));
-  const adjMap = new Map(
-    adjustmentSums.map((a) => [a.productId, a._sum.quantity ?? 0])
+  const inMap = new Map(
+    stockInSums.map((s) => [s.productId, s._sum.quantity ?? 0]),
   );
-  const soldMap = new Map(soldSums.map((o) => [o.productId, o._sum.quantity ?? 0]));
+  const adjMap = new Map(
+    adjustmentSums.map((a) => [a.productId, a._sum.quantity ?? 0]),
+  );
+  const soldMap = new Map(
+    soldSums.map((o) => [o.productId, o._sum.quantity ?? 0]),
+  );
 
   const summaries: ProductSummary[] = products.map((p) => ({
     id: p.id,
@@ -85,8 +89,11 @@ export default async function ProductsPage() {
     defaultSellPrice: p.defaultSellPrice,
     minStock: p.minStock,
     isArchived: p.isArchived,
+    createdAt: p.createdAt.toISOString(),
     currentStock:
-      (inMap.get(p.id) ?? 0) + (adjMap.get(p.id) ?? 0) - (soldMap.get(p.id) ?? 0),
+      (inMap.get(p.id) ?? 0) +
+      (adjMap.get(p.id) ?? 0) -
+      (soldMap.get(p.id) ?? 0),
   }));
 
   const recentLogs: StockMovementLog[] = [
