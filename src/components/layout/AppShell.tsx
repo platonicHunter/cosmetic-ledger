@@ -9,7 +9,6 @@ import {
   ShoppingBag,
   Package,
   Truck,
-  Users,
   Receipt,
   ShieldCheck,
   LogOut,
@@ -28,7 +27,6 @@ export default function AppShell({ user, children }: Props) {
     { href: "/sales", label: "Sales", icon: ShoppingBag },
     { href: "/products", label: "Products", icon: Package },
     { href: "/suppliers", label: "Suppliers", icon: Truck },
-    { href: "/customers", label: "Customers", icon: Users },
     { href: "/expenses", label: "Expenses", icon: Receipt },
     ...(user.role === "ADMIN"
       ? [{ href: "/admin/users", label: "Users", icon: ShieldCheck }]
@@ -88,7 +86,10 @@ export default function AppShell({ user, children }: Props) {
           <nav className="space-y-1.5">
             {navItems.map((item) => {
               const Icon = item.icon;
-              const active = pathname === item.href;
+              const active =
+                item.href === "/"
+                  ? pathname === "/"
+                  : pathname.startsWith(item.href);
               return (
                 <Link
                   key={item.href}
@@ -175,7 +176,10 @@ export default function AppShell({ user, children }: Props) {
       <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#111420]/95 backdrop-blur-xl border-t border-[#262C42] grid grid-cols-5 px-1 py-1.5">
         {mobileItems.map((item) => {
           const Icon = item.icon;
-          const active = pathname === item.href;
+          const active =
+            item.href === "/"
+              ? pathname === "/"
+              : pathname.startsWith(item.href);
           return (
             <Link
               key={item.href}

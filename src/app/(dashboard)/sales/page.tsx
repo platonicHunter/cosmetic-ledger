@@ -1,9 +1,98 @@
-export default function PlaceholderPage() {
+import { redirect } from "next/navigation";
+import { getCurrentUser } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import { getTodayYangonISO } from "@/lib/date";
+import SalesClient, {
+  type SaleOrderRow,
+  type SellableProduct,
+} from "@/components/sales/SalesClient";
+
+export default async function SalesPage() {
+  const user = await getCurrentUser();
+  if (!user) redirect("/login");
+
+  const [orders, products, stockInSums, adjustmentSums, soldSums] =
+    await Promise.all([
+      prisma.order.findMany({
+        where: { userId: user.id, deletedAt: null },
+        orderBy: [{ orderDate: "desc" }, { createdAt: "desc" }],
+        take: 100,
+        include: {
+          customer: { select: { name: true } },
+          items: {
+            include: { product: { select: { name: true } } },
+          },
+        },
+      }),
+      prisma.product.findMany({
+        where: { userId: user.id, isArchived: false },
+        orderBy: { name: "asc" },
+      }),
+      prisma.stockIn.groupBy({
+        by: ["productId"],
+        where: { userId: user.id, deletedAt: null },
+        _sum: { quantity: true },
+      }),
+      prisma.stockAdjustment.groupBy({
+        by: ["productId"],
+        where: { userId: user.id, deletedAt: null },
+        _sum: { quantity: true },
+      }),
+      prisma.orderItem.groupBy({
+        by: ["productId"],
+        where: { order: { userId: user.id, deletedAt: null } },
+        _sum: { quantity: true },
+      }),
+    ]);
+
+  const inMap = new Map(stockInSums.map((s) => [s.productId, s._sum.quantity ?? 0]));
+  const adjMap = new Map(
+    adjustmentSums.map((a) => [a.productId, a._sum.quantity ?? 0])
+  );
+  const soldMap = new Map(soldSums.map((o) => [o.productId, o._sum.quantity ?? 0]));
+
+  const sellableProducts: SellableProduct[] = products.map((p) => ({
+    id: p.id,
+    name: p.name,
+    defaultCostPrice: p.defaultCostPrice,
+    defaultSellPrice: p.defaultSellPrice,
+    currentStock:
+      (inMap.get(p.id) ?? 0) + (adjMap.get(p.id) ?? 0) - (soldMap.get(p.id) ?? 0),
+  }));
+
+  const saleRows: SaleOrderRow[] = orders.map((o) => {
+    const totalCost = o.items.reduce(
+      (sum, it) => sum + it.unitCost * it.quantity,
+      0
+    );
+    return {
+      id: o.id,
+      orderDate: o.orderDate,
+      customerName: o.customer.name,
+      subtotal: o.subtotal,
+      discount: o.discount,
+      totalAmount: o.totalAmount,
+      totalCost,
+      profit: o.totalAmount - totalCost,
+      paymentMethod: o.paymentMethod,
+      note: o.note,
+      items: o.items.map((it) => ({
+        id: it.id,
+        productId: it.productId,
+        productName: it.product.name,
+        quantity: it.quantity,
+        unitCost: it.unitCost,
+        unitPrice: it.unitPrice,
+        total: it.total,
+      })),
+    };
+  });
+
   return (
-    <div className="max-w-3xl mx-auto bg-white border border-slate-200 rounded-2xl p-5">
-      <p className="text-sm text-slate-600">
-        ဒီစာမျက်နှာကို Login နဲ့ Admin Dashboard စစ်ဆေးပြီးတာနဲ့ ဆက်ထည့်ပါမယ်။
-      </p>
-    </div>
+    <SalesClient
+      orders={saleRows}
+      products={sellableProducts}
+      todayISO={getTodayYangonISO()}
+    />
   );
 }
