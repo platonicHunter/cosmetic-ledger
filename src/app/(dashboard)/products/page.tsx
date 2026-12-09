@@ -13,6 +13,7 @@ export default async function ProductsPage() {
 
   const [
     products,
+    categories,
     suppliers,
     stockInSums,
     adjustmentSums,
@@ -23,6 +24,12 @@ export default async function ProductsPage() {
     prisma.product.findMany({
       where: { userId: user.id },
       orderBy: { createdAt: "desc" },
+      include: { category: { select: { id: true, name: true } } },
+    }),
+    prisma.productCategory.findMany({
+      where: { isActive: true },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true },
     }),
     prisma.supplier.findMany({
       where: { userId: user.id, isArchived: false },
@@ -72,6 +79,8 @@ export default async function ProductsPage() {
   const summaries: ProductSummary[] = products.map((p) => ({
     id: p.id,
     name: p.name,
+    categoryId: p.categoryId,
+    categoryName: p.category?.name ?? null,
     defaultCostPrice: p.defaultCostPrice,
     defaultSellPrice: p.defaultSellPrice,
     minStock: p.minStock,
@@ -106,6 +115,7 @@ export default async function ProductsPage() {
   return (
     <ProductsClient
       products={summaries}
+      categories={categories}
       suppliers={suppliers}
       recentLogs={recentLogs}
       todayISO={getTodayYangonISO()}

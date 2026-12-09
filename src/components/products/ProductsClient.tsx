@@ -33,9 +33,16 @@ import {
   TrendingUp,
 } from "lucide-react";
 
+export type CategoryOption = {
+  id: string;
+  name: string;
+};
+
 export type ProductSummary = {
   id: string;
   name: string;
+  categoryId: string | null;
+  categoryName: string | null;
   defaultCostPrice: number;
   defaultSellPrice: number;
   minStock: number;
@@ -64,17 +71,20 @@ type SupplierOption = {
 
 export default function ProductsClient({
   products,
+  categories,
   suppliers,
   recentLogs,
   todayISO,
 }: {
   products: ProductSummary[];
+  categories: CategoryOption[];
   suppliers: SupplierOption[];
   recentLogs: StockMovementLog[];
   todayISO: string;
 }) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"ACTIVE" | "LOW_STOCK" | "ARCHIVED">("ACTIVE");
+  const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
   const [tab, setTab] = useState<"CATALOG" | "HISTORY">("CATALOG");
   const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -83,6 +93,7 @@ export default function ProductsClient({
   const [productDrawerOpen, setProductDrawerOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<ProductSummary | null>(null);
   const [pName, setPName] = useState("");
+  const [pCategoryId, setPCategoryId] = useState("");
   const [pCost, setPCost] = useState("");
   const [pSell, setPSell] = useState("");
   const [pMinStock, setPMinStock] = useState("2");
@@ -124,8 +135,20 @@ export default function ProductsClient({
     if (filter === "LOW_STOCK" && (p.isArchived || p.currentStock > p.minStock))
       return false;
     if (filter === "ARCHIVED" && !p.isArchived) return false;
+    if (categoryFilter === "UNCATEGORIZED" && p.categoryId) return false;
+    if (
+      categoryFilter !== "ALL" &&
+      categoryFilter !== "UNCATEGORIZED" &&
+      p.categoryId !== categoryFilter
+    ) {
+      return false;
+    }
     if (search.trim()) {
-      return p.name.toLowerCase().includes(search.trim().toLowerCase());
+      const q = search.trim().toLowerCase();
+      return (
+        p.name.toLowerCase().includes(q) ||
+        (p.categoryName && p.categoryName.toLowerCase().includes(q))
+      );
     }
     return true;
   });
@@ -133,7 +156,7 @@ export default function ProductsClient({
   const productOptions = activeProducts.map((p) => ({
     id: p.id,
     label: p.name,
-    sublabel: `Cost: ${formatMMK(p.defaultCostPrice)}`,
+    sublabel: p.categoryName || `Cost: ${formatMMK(p.defaultCostPrice)}`,
     badge: `Stock: ${p.currentStock}`,
   }));
 
@@ -146,6 +169,7 @@ export default function ProductsClient({
   function openNewProduct() {
     setEditingProduct(null);
     setPName("");
+    setPCategoryId(categories[0]?.id ?? "");
     setPCost("");
     setPSell("");
     setPMinStock("2");
@@ -156,6 +180,7 @@ export default function ProductsClient({
   function openEditProduct(p: ProductSummary) {
     setEditingProduct(p);
     setPName(p.name);
+    setPCategoryId(p.categoryId ?? "");
     setPCost(String(p.defaultCostPrice));
     setPSell(String(p.defaultSellPrice));
     setPMinStock(String(p.minStock));
@@ -189,6 +214,7 @@ export default function ProductsClient({
     startTransition(async () => {
       const payload = {
         name: pName,
+        categoryId: pCategoryId || undefined,
         defaultCostPrice: Number(pCost),
         defaultSellPrice: Number(pSell),
         minStock: Number(pMinStock || 2),
@@ -430,6 +456,50 @@ export default function ProductsClient({
         )}
       </div>
 
+      {/* Category Filter Strip */}
+      {tab === "CATALOG" && categories.length > 0 && (
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 animate-fade-up delay-150">
+          <button
+            type="button"
+            onClick={() => setCategoryFilter("ALL")}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap transition-all ${
+              categoryFilter === "ALL"
+                ? "bg-indigo-500/20 text-indigo-300 border-indigo-500/45"
+                : "bg-[#171B2B] text-slate-400 border-[#2C334D] hover:text-slate-200"
+            }`}
+          >
+            All Categories
+          </button>
+
+          {categories.map((cat) => (
+            <button
+              key={cat.id}
+              type="button"
+              onClick={() => setCategoryFilter(cat.id)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap transition-all ${
+                categoryFilter === cat.id
+                  ? "bg-indigo-500/20 text-indigo-300 border-indigo-500/45"
+                  : "bg-[#171B2B] text-slate-400 border-[#2C334D] hover:text-slate-200"
+              }`}
+            >
+              {cat.name}
+            </button>
+          ))}
+
+          <button
+            type="button"
+            onClick={() => setCategoryFilter("UNCATEGORIZED")}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap transition-all ${
+              categoryFilter === "UNCATEGORIZED"
+                ? "bg-indigo-500/20 text-indigo-300 border-indigo-500/45"
+                : "bg-[#171B2B] text-slate-400 border-[#2C334D] hover:text-slate-200"
+            }`}
+          >
+            Uncategorized
+          </button>
+        </div>
+      )}
+
       {/* TAB 1: Product Cards */}
       {tab === "CATALOG" && (
         <div className="space-y-3 animate-fade-up delay-225">
@@ -452,6 +522,11 @@ export default function ProductsClient({
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="font-bold text-base text-white">{p.name}</h3>
+                      {p.categoryName && (
+                        <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/35">
+                          {p.categoryName}
+                        </span>
+                      )}
                       <span
                         className={`font-mono text-xs font-bold px-2.5 py-0.5 rounded-full border ${
                           p.currentStock <= 0
@@ -628,7 +703,7 @@ export default function ProductsClient({
         open={productDrawerOpen}
         onClose={() => setProductDrawerOpen(false)}
         title={editingProduct ? "Edit Product" : "Add New Product"}
-        subtitle="Set default purchase cost, selling price, and low-stock threshold"
+        subtitle="Select category, default cost/sell price, and low-stock threshold"
       >
         <form onSubmit={handleSaveProduct} className="space-y-4">
           <div>
@@ -643,6 +718,24 @@ export default function ProductsClient({
               onChange={(e) => setPName(e.target.value)}
               className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100 focus:outline-none focus:border-rose-500"
             />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+              Category
+            </label>
+            <select
+              value={pCategoryId}
+              onChange={(e) => setPCategoryId(e.target.value)}
+              className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100 focus:outline-none focus:border-rose-500"
+            >
+              <option value="">Uncategorized</option>
+              {categories.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="grid grid-cols-2 gap-3">

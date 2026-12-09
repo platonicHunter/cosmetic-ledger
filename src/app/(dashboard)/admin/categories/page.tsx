@@ -1,0 +1,28 @@
+import { redirect } from "next/navigation";
+import { getCurrentUser } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import CategoryManagementClient from "@/components/admin/CategoryManagementClient";
+
+export default async function AdminCategoriesPage() {
+  const user = await getCurrentUser();
+  if (!user) redirect("/login");
+  if (user.role !== "ADMIN") redirect("/");
+
+  const categories = await prisma.productCategory.findMany({
+    orderBy: { createdAt: "desc" },
+    include: {
+      _count: { select: { products: true } },
+    },
+  });
+
+  return (
+    <CategoryManagementClient
+      categories={categories.map((c) => ({
+        id: c.id,
+        name: c.name,
+        isActive: c.isActive,
+        productCount: c._count.products,
+      }))}
+    />
+  );
+}

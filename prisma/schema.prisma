@@ -47,6 +47,9 @@ model User {
   passwordHash     String
   role             Role              @default(USER)
   isActive         Boolean           @default(true)
+  monthlyFee       Int               @default(0)
+  paidAmount       Int               @default(0)
+  billingNote      String?
   createdAt        DateTime          @default(now())
 
   suppliers        Supplier[]
@@ -59,7 +62,6 @@ model User {
   customerPayments CustomerPayment[]
   expenses         Expense[]
 }
-
 model Supplier {
   id             String            @id @default(cuid())
   userId         String
@@ -78,10 +80,20 @@ model Supplier {
   @@index([userId])
 }
 
+model ProductCategory {
+  id        String    @id @default(cuid())
+  name      String    @unique
+  isActive  Boolean   @default(true)
+  createdAt DateTime  @default(now())
+  products  Product[]
+}
+
 model Product {
   id               String            @id @default(cuid())
   userId           String
   user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  categoryId       String?
+  category         ProductCategory?  @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   name             String
   defaultCostPrice Int
   defaultSellPrice Int
@@ -95,6 +107,7 @@ model Product {
 
   @@unique([userId, name])
   @@index([userId])
+  @@index([categoryId])
 }
 
 model StockIn {

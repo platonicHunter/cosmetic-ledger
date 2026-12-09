@@ -15,6 +15,7 @@ async function requireUser() {
 
 const productSchema = z.object({
   name: z.string().trim().min(1, "Product name is required"),
+  categoryId: z.string().trim().optional(),
   defaultCostPrice: z.coerce.number().int().min(0, "Cost price cannot be negative"),
   defaultSellPrice: z.coerce.number().int().min(0, "Sell price cannot be negative"),
   minStock: z.coerce.number().int().min(0).default(2),
@@ -39,6 +40,7 @@ export async function createProductAction(input: z.infer<typeof productSchema>) 
     const product = await tx.product.create({
       data: {
         userId: user.id,
+        categoryId: parsed.data.categoryId || null,
         name: parsed.data.name,
         defaultCostPrice: parsed.data.defaultCostPrice,
         defaultSellPrice: parsed.data.defaultSellPrice,
@@ -95,6 +97,7 @@ export async function updateProductAction(
     where: { id: productId },
     data: {
       name: parsed.data.name,
+      categoryId: parsed.data.categoryId || null,
       defaultCostPrice: parsed.data.defaultCostPrice,
       defaultSellPrice: parsed.data.defaultSellPrice,
       minStock: parsed.data.minStock,

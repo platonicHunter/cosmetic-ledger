@@ -11,6 +11,7 @@ import {
   Truck,
   Receipt,
   ShieldCheck,
+  Tags,
   LogOut,
 } from "lucide-react";
 
@@ -22,16 +23,20 @@ type Props = {
 export default function AppShell({ user, children }: Props) {
   const pathname = usePathname();
 
-  const navItems = [
-    { href: "/", label: "Dashboard", icon: LayoutDashboard },
-    { href: "/sales", label: "Sales", icon: ShoppingBag },
-    { href: "/products", label: "Products", icon: Package },
-    { href: "/suppliers", label: "Suppliers", icon: Truck },
-    { href: "/expenses", label: "Expenses", icon: Receipt },
-    ...(user.role === "ADMIN"
-      ? [{ href: "/admin/users", label: "Users", icon: ShieldCheck }]
-      : []),
-  ];
+  const navItems =
+    user.role === "ADMIN"
+      ? [
+          { href: "/", label: "Overview", icon: LayoutDashboard },
+          { href: "/admin/categories", label: "Categories", icon: Tags },
+          { href: "/admin/users", label: "Users & Billing", icon: ShieldCheck },
+        ]
+      : [
+          { href: "/", label: "Dashboard", icon: LayoutDashboard },
+          { href: "/sales", label: "Sales", icon: ShoppingBag },
+          { href: "/products", label: "Products", icon: Package },
+          { href: "/suppliers", label: "Suppliers", icon: Truck },
+          { href: "/expenses", label: "Expenses", icon: Receipt },
+        ];
 
   const mobileItems = navItems.slice(0, 5);
   const initials = user.name.slice(0, 2).toUpperCase();
@@ -51,7 +56,7 @@ export default function AppShell({ user, children }: Props) {
                 Cosmetics Ledger
               </h2>
               <p className="text-[11px] font-medium text-slate-400">
-                Inventory &amp; POS Suite
+                {user.role === "ADMIN" ? "Admin Control Console" : "Inventory & POS Suite"}
               </p>
             </div>
           </div>
@@ -148,32 +153,26 @@ export default function AppShell({ user, children }: Props) {
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            {user.role === "ADMIN" && (
-              <Link
-                href="/admin/users"
-                className="px-3 py-1.5 text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white rounded-xl border border-rose-400/30 transition-colors"
-              >
-                Users
-              </Link>
-            )}
-            <form action={logoutAction}>
-              <button
-                type="submit"
-                className="p-2 rounded-xl text-rose-300 bg-[#181D2E] hover:bg-rose-500/20 border border-[#2C334D] hover:border-rose-500/50 transition-colors"
-                title="Sign Out"
-              >
-                <LogOut className="w-4 h-4" />
-              </button>
-            </form>
-          </div>
+          <form action={logoutAction}>
+            <button
+              type="submit"
+              className="p-2 rounded-xl text-rose-300 bg-[#181D2E] hover:bg-rose-500/20 border border-[#2C334D] hover:border-rose-500/50 transition-colors"
+              title="Sign Out"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </form>
         </header>
 
         <main className="p-4 sm:p-8">{children}</main>
       </div>
 
       {/* Mobile Bottom Navigation */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#111420]/95 backdrop-blur-xl border-t border-[#262C42] grid grid-cols-5 px-1 py-1.5">
+      <nav
+        className={`md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#111420]/95 backdrop-blur-xl border-t border-[#262C42] grid ${
+          mobileItems.length <= 3 ? "grid-cols-3" : "grid-cols-5"
+        } px-1 py-1.5`}
+      >
         {mobileItems.map((item) => {
           const Icon = item.icon;
           const active =

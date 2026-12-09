@@ -20,6 +20,9 @@ const createUserSchema = z
     username: z.string().trim().min(2, "Username must be at least 2 characters"),
     password: z.string().trim().min(4, "Password must be at least 4 characters"),
     confirmPassword: z.string().trim().min(4, "Please confirm the password"),
+    monthlyFee: z.coerce.number().int().min(0).default(0),
+    paidAmount: z.coerce.number().int().min(0).default(0),
+    billingNote: z.string().trim().optional(),
   })
   .refine((data) => data.password === data.confirmPassword, {
     message: "Passwords do not match",
@@ -46,10 +49,43 @@ export async function createUserAction(input: z.infer<typeof createUserSchema>) 
       username,
       passwordHash,
       role: "USER",
+      monthlyFee: parsed.data.monthlyFee,
+      paidAmount: parsed.data.paidAmount,
+      billingNote: parsed.data.billingNote || null,
     },
   });
 
   revalidatePath("/admin/users");
+  revalidatePath("/");
+  return { success: true };
+}
+
+export async function updateUserBillingAction(
+  userId: string,
+  input: {
+    monthlyFee: number;
+    paidAmount: number;
+    billingNote?: string;
+  }
+) {
+  await requireAdmin();
+  const monthlyFee = Math.max(0, Math.round(Number(input.monthlyFee) || 0));
+  const paidAmount = Math.max(0, Math.round(Number(input.paidAmount) || 0));
+
+  const target = await prisma.user.findUnique({ where: { id: userId } });
+  if (!target) return { error: "User not found" };
+
+  await prisma.user.update({
+    where: { id: userId },
+    data: {
+      monthlyFee,
+      paidAmount,
+      billingNote: input.billingNote?.trim() || null,
+    },
+  });
+
+  revalidatePath("/admin/users");
+  revalidatePath("/");
   return { success: true };
 }
 
@@ -93,6 +129,7 @@ export async function toggleUserActiveAction(userId: string) {
   });
 
   revalidatePath("/admin/users");
+  revalidatePath("/");
   return { success: true };
 }
 
@@ -119,5 +156,51 @@ export async function resetUserPasswordAction(
   });
 
   revalidatePath("/admin/users");
+  return { success: true };
+}
+
+export async function createCategoryAction(name: string) {
+  await requireAdmin();
+  const cleanName = name.trim();
+  if (!cleanName) return { error: "Category name is required" };
+
+  const exists = await prisma.productCategory.findFirst({
+    where: { name: { equals: cleanName, mode: "insensitive" } },
+  });
+  if (exists) return { error: "Category already exists" };
+
+  await prisma.productCategory.create({
+    data: { name: cleanName },
+  });
+
+  revalidatePath("/admin/categories");
+  revalidatePath("/products");
+  return { success: true };
+}
+
+export async function toggleCategoryActiveAction(categoryId: string) {
+  await requireAdmin();
+  const cat = await prisma.productCategory.findUnique({ where: { id: categoryId } });
+  if (!cat) return { error: "Category not found" };
+
+  await prisma.productCategory.update({
+    where: { id: categoryId },
+    data: { isActive: !cat.isActive },
+  });
+
+  revalidatePath("/admin/categories");
+  revalidatePath("/products");
+  return { success: true };
+}
+
+export async function deleteCategoryAction(categoryId: string) {
+  await requireAdmin();
+  const cat = await prisma.productCategory.findUnique({ where: { id: categoryId } });
+  if (!cat) return { error: "Category not found" };
+
+  await prisma.productCategory.delete({ where: { id: categoryId } });
+
+  revalidatePath("/admin/categories");
+  revalidatePath("/products");
   return { success: true };
 }
