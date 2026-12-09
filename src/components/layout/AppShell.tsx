@@ -1,0 +1,203 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { logoutAction } from "@/actions/auth.actions";
+import {
+  Sparkles,
+  LayoutDashboard,
+  ShoppingBag,
+  Package,
+  Truck,
+  Users,
+  Receipt,
+  ShieldCheck,
+  LogOut,
+} from "lucide-react";
+
+type Props = {
+  user: { name: string; username: string; role: "ADMIN" | "USER" };
+  children: React.ReactNode;
+};
+
+export default function AppShell({ user, children }: Props) {
+  const pathname = usePathname();
+
+  const navItems = [
+    { href: "/", label: "Dashboard", icon: LayoutDashboard },
+    { href: "/sales", label: "Sales", icon: ShoppingBag },
+    { href: "/products", label: "Products", icon: Package },
+    { href: "/suppliers", label: "Suppliers", icon: Truck },
+    { href: "/customers", label: "Customers", icon: Users },
+    { href: "/expenses", label: "Expenses", icon: Receipt },
+    ...(user.role === "ADMIN"
+      ? [{ href: "/admin/users", label: "Users", icon: ShieldCheck }]
+      : []),
+  ];
+
+  const mobileItems = navItems.slice(0, 5);
+  const initials = user.name.slice(0, 2).toUpperCase();
+
+  return (
+    <div className="min-h-screen bg-[#0B0D14] text-slate-100 flex flex-col md:flex-row">
+      {/* Desktop & Tablet Sidebar */}
+      <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 bg-[#111420] border-r border-[#262C42] px-4 py-5 justify-between">
+        <div className="space-y-6">
+          {/* Brand Header */}
+          <div className="flex items-center gap-3 px-2">
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-rose-500 via-pink-600 to-indigo-700 text-white border border-rose-400/30 shadow-md shadow-rose-950/60 shrink-0">
+              <Sparkles className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="font-bold text-base tracking-tight text-slate-100">
+                Cosmetics Ledger
+              </h2>
+              <p className="text-[11px] font-medium text-slate-400">
+                Inventory &amp; POS Suite
+              </p>
+            </div>
+          </div>
+
+          {/* Active User Profile Card */}
+          <div className="flex items-center gap-3 rounded-2xl bg-[#171B2B] border border-[#2C334D] hover:border-[#3D476B] transition-colors p-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-rose-600 to-pink-700 text-white text-xs font-bold border border-rose-400/30 shrink-0">
+              {initials}
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-slate-100 truncate">
+                {user.name}
+              </p>
+              <div className="flex items-center gap-1.5 mt-0.5">
+                <span className="font-mono text-[11px] text-slate-400 truncate">
+                  @{user.username}
+                </span>
+                <span
+                  className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md border ${
+                    user.role === "ADMIN"
+                      ? "bg-rose-500/15 text-rose-300 border-rose-500/35"
+                      : "bg-indigo-500/15 text-indigo-300 border-indigo-500/35"
+                  }`}
+                >
+                  {user.role}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Navigation Links */}
+          <nav className="space-y-1.5">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = pathname === item.href;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={`group flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-sm font-medium border transition-all duration-200 ${
+                    active
+                      ? "bg-gradient-to-r from-rose-600/25 to-pink-600/15 text-white border-rose-500/50 shadow-sm shadow-rose-950/40"
+                      : "border-transparent text-slate-400 hover:bg-[#191E30] hover:text-slate-100 hover:border-[#2C3450]"
+                  }`}
+                >
+                  <Icon
+                    className={`w-4 h-4 transition-transform duration-200 ${
+                      active
+                        ? "text-rose-400"
+                        : "text-slate-500 group-hover:text-rose-400 group-hover:scale-110"
+                    }`}
+                  />
+                  <span>{item.label}</span>
+                  {active && (
+                    <span className="ml-auto h-2 w-2 rounded-full bg-rose-400 shadow-[0_0_8px_#fb7185]" />
+                  )}
+                </Link>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Sign Out Button */}
+        <div className="pb-12 md:pb-10">
+          <form action={logoutAction}>
+            <button
+              type="submit"
+              className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-sm font-semibold text-rose-300 bg-[#171B2B] hover:bg-rose-500/20 hover:text-rose-200 border border-[#2C334D] hover:border-rose-500/50 transition-all duration-200"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>Sign Out</span>
+            </button>
+          </form>
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <div className="flex-1 md:pl-64 pb-24 md:pb-10 bg-[#0B0D14]">
+        {/* Mobile Top Bar */}
+        <header className="md:hidden sticky top-0 z-20 bg-[#111420]/95 backdrop-blur-xl border-b border-[#262C42] px-4 py-3 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-rose-500 to-indigo-700 text-white border border-rose-400/30">
+              <Sparkles className="w-4 h-4" />
+            </div>
+            <div>
+              <h1 className="font-bold text-sm text-slate-100">
+                Cosmetics Ledger
+              </h1>
+              <p className="text-[11px] text-slate-400">
+                {user.name} • {user.role}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            {user.role === "ADMIN" && (
+              <Link
+                href="/admin/users"
+                className="px-3 py-1.5 text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white rounded-xl border border-rose-400/30 transition-colors"
+              >
+                Users
+              </Link>
+            )}
+            <form action={logoutAction}>
+              <button
+                type="submit"
+                className="p-2 rounded-xl text-rose-300 bg-[#181D2E] hover:bg-rose-500/20 border border-[#2C334D] hover:border-rose-500/50 transition-colors"
+                title="Sign Out"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            </form>
+          </div>
+        </header>
+
+        <main className="p-4 sm:p-8">{children}</main>
+      </div>
+
+      {/* Mobile Bottom Navigation */}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#111420]/95 backdrop-blur-xl border-t border-[#262C42] grid grid-cols-5 px-1 py-1.5">
+        {mobileItems.map((item) => {
+          const Icon = item.icon;
+          const active = pathname === item.href;
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={`flex flex-col items-center justify-center py-1 rounded-xl text-[11px] font-medium transition-all ${
+                active ? "text-white font-semibold" : "text-slate-400"
+              }`}
+            >
+              <div
+                className={`p-1.5 rounded-xl mb-0.5 border transition-colors ${
+                  active
+                    ? "bg-rose-500/20 text-rose-400 border-rose-500/40"
+                    : "border-transparent"
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+              </div>
+              {item.label}
+            </Link>
+          );
+        })}
+      </nav>
+    </div>
+  );
+}
