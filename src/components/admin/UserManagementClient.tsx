@@ -62,7 +62,7 @@ export default function UserManagementClient({
   const [billingNote, setBillingNote] = useState("");
   const [showCreatePw, setShowCreatePw] = useState(false);
   const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(
-    null
+    null,
   );
   const [isPending, startTransition] = useTransition();
 
@@ -91,7 +91,7 @@ export default function UserManagementClient({
   const totalCollected = customerUsers.reduce((s, u) => s + u.paidAmount, 0);
   const totalDue = customerUsers.reduce(
     (s, u) => s + Math.max(0, u.monthlyFee - u.paidAmount),
-    0
+    0,
   );
 
   const createMismatch =
@@ -165,7 +165,7 @@ export default function UserManagementClient({
       const res = await resetUserPasswordAction(
         pwTarget.id,
         newPassword,
-        confirmNewPassword
+        confirmNewPassword,
       );
       if (res?.error) {
         setResetError(res.error);
@@ -600,7 +600,7 @@ export default function UserManagementClient({
             <span className="text-slate-400">Remaining Balance</span>
             <span className="font-mono font-bold text-sm text-amber-300">
               {formatMMK(
-                Math.max(0, (Number(editFee) || 0) - (Number(editPaid) || 0))
+                Math.max(0, (Number(editFee) || 0) - (Number(editPaid) || 0)),
               )}
             </span>
           </div>

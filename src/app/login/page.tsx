@@ -51,7 +51,7 @@ export default function LoginPage() {
         <div className="rounded-3xl border border-[#2E3652] bg-[#151928]/95 backdrop-blur-2xl shadow-[0_28px_70px_-15px_rgba(0,0,0,0.85)] p-7 sm:p-9 transition-colors duration-300 hover:border-[#3D476B]">
           {/* Brand Header */}
           <div className="text-center mb-8 animate-fade-up delay-75">
-            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-rose-500 via-pink-600 to-indigo-700 text-white border border-rose-400/30 shadow-lg shadow-rose-950/60 transition-transform duration-300 hover:scale-105">
+            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-linear-to-br from-rose-500 via-pink-600 to-indigo-700 text-white border border-rose-400/30 shadow-lg shadow-rose-950/60 transition-transform duration-300 hover:scale-105">
               <Sparkles className="h-7 w-7" />
             </div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-100">
