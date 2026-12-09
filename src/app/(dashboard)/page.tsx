@@ -2,163 +2,158 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { getTodayYangonISO, getCurrentMonthYangonISO } from "@/lib/date";
+import { getTodayYangonISO } from "@/lib/date";
 import { formatMMK, PAYMENT_METHODS } from "@/lib/constants";
 import {
-  ShieldCheck,
   Sparkles,
-  ArrowUpRight,
+  Plus,
   ShoppingBag,
-  Package,
+  Calendar,
   TrendingUp,
   Wallet,
   AlertTriangle,
-  Plus,
+  ArrowUpRight,
   Users,
-  CheckCircle2,
+  Truck,
   Tags,
+  ShieldCheck,
 } from "lucide-react";
 
 export default async function DashboardHomePage() {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
 
-  // ADMIN VIEW: User control + Collected / Due amounts only
+  // =========================================================
+  // ADMIN OVERVIEW
+  // =========================================================
   if (user.role === "ADMIN") {
-    const [managedUsers, activeCategoriesCount] = await Promise.all([
+    const [managedUsers, categoryCount] = await Promise.all([
       prisma.user.findMany({
         where: { role: "USER" },
-        select: {
-          id: true,
-          name: true,
-          username: true,
-          isActive: true,
-          monthlyFee: true,
-          paidAmount: true,
-          billingNote: true,
-        },
         orderBy: { createdAt: "desc" },
       }),
       prisma.productCategory.count({ where: { isActive: true } }),
     ]);
 
     const totalFee = managedUsers.reduce((s, u) => s + u.monthlyFee, 0);
-    const totalCollected = managedUsers.reduce((s, u) => s + u.paidAmount, 0);
-    const totalDue = managedUsers.reduce(
-      (s, u) => s + Math.max(0, u.monthlyFee - u.paidAmount),
-      0
-    );
+    const totalPaid = managedUsers.reduce((s, u) => s + u.paidAmount, 0);
+    const totalDue = Math.max(0, totalFee - totalPaid);
 
     return (
       <div className="max-w-5xl mx-auto space-y-6">
-        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#191D2E] via-[#1C1628] to-[#261423] border border-[#323A58] p-6 sm:p-8 shadow-[0_16px_40px_-12px_rgba(0,0,0,0.6)] animate-fade-up">
-          <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
-            <div className="space-y-2">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#10131F]/80 border border-rose-500/35 text-xs font-semibold text-rose-300">
-                <Sparkles className="w-3.5 h-3.5 text-rose-400" />
-                <span>Admin Overview</span>
-              </div>
-              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-                Welcome back, {user.name}
-              </h1>
-              <p className="text-sm text-slate-300 max-w-xl">
-                Manage user accounts, collected fees, remaining balances, and
-                product categories.
-              </p>
-            </div>
+        <div className="rounded-3xl bg-gradient-to-r from-[#191D2E] via-[#22192E] to-[#2B1729] border border-[#323A57] p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-fade-up">
+          <div className="space-y-1.5">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-full bg-[#111420]/80 border border-rose-500/35 text-rose-300">
+              <Sparkles className="w-3.5 h-3.5" />
+              Admin Control Console
+            </span>
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+              Welcome back, {user.name}
+            </h1>
+            <p className="text-sm text-slate-300">
+              Manage shop user accounts, billing status, and global product categories.
+            </p>
+          </div>
 
-            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-              <Link
-                href="/admin/categories"
-                className="inline-flex items-center gap-2 px-4 py-3 bg-[#171B2B] hover:bg-[#22283E] text-slate-100 text-sm font-semibold rounded-2xl border border-[#323B59] transition-all"
-              >
-                <Tags className="w-4 h-4 text-rose-400" />
-                <span>Categories ({activeCategoriesCount})</span>
-              </Link>
-              <Link
-                href="/admin/users"
-                className="inline-flex items-center gap-2 px-4 py-3 bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white text-sm font-semibold rounded-2xl border border-rose-400/35 shadow-lg shadow-rose-950/60 transition-all"
-              >
-                <ShieldCheck className="w-4 h-4" />
-                <span>Users &amp; Billing</span>
-              </Link>
-            </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/admin/categories"
+              className="px-4 py-2.5 text-xs font-semibold rounded-2xl bg-[#171B2B] hover:bg-[#1F253B] text-slate-100 border border-[#2C334D] inline-flex items-center gap-1.5 transition-all"
+            >
+              <Tags className="w-4 h-4 text-rose-400" />
+              <span>Categories ({categoryCount})</span>
+            </Link>
+            <Link
+              href="/admin/users"
+              className="px-4 py-2.5 text-xs font-semibold rounded-2xl bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white border border-rose-400/30 inline-flex items-center gap-1.5 transition-all"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              <span>Manage Users</span>
+            </Link>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 animate-fade-up delay-75">
-          <div className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-5 space-y-1.5">
-            <div className="flex items-center justify-between text-xs text-slate-400">
-              <span>Total Users</span>
-              <Users className="w-4 h-4 text-indigo-400" />
-            </div>
-            <p className="font-mono text-2xl font-bold text-white">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 animate-fade-up delay-75">
+          <div className="bg-[#171B2B] border border-[#2C334D] rounded-2xl p-4">
+            <p className="text-xs text-slate-400">Active Shop Users</p>
+            <p className="text-2xl font-bold text-white mt-1">
               {managedUsers.length}
             </p>
-            <p className="text-xs text-slate-400">
-              Billed Total: <span className="font-mono">{formatMMK(totalFee)}</span>
+          </div>
+          <div className="bg-[#171B2B] border border-[#2C334D] rounded-2xl p-4">
+            <p className="text-xs text-slate-400">Product Categories</p>
+            <p className="text-2xl font-bold text-indigo-300 mt-1">
+              {categoryCount}
             </p>
           </div>
-
-          <div className="bg-[#171B2B] border border-emerald-500/40 rounded-3xl p-5 space-y-1.5">
-            <div className="flex items-center justify-between text-xs text-emerald-300">
-              <span>Amount Received</span>
-              <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-            </div>
-            <p className="font-mono text-2xl font-bold text-emerald-400">
-              {formatMMK(totalCollected)}
+          <div className="bg-[#171B2B] border border-emerald-500/35 rounded-2xl p-4">
+            <p className="text-xs text-slate-400">Total Fee Collected</p>
+            <p className="font-mono text-xl font-bold text-emerald-300 mt-1">
+              {formatMMK(totalPaid)}
             </p>
-            <p className="text-xs text-slate-400">Paid by users</p>
           </div>
-
-          <div className="bg-[#171B2B] border border-amber-500/40 rounded-3xl p-5 space-y-1.5">
-            <div className="flex items-center justify-between text-xs text-amber-300">
-              <span>Remaining Due</span>
-              <Wallet className="w-4 h-4 text-amber-400" />
-            </div>
-            <p className="font-mono text-2xl font-bold text-amber-300">
+          <div className="bg-[#171B2B] border border-amber-500/40 rounded-2xl p-4">
+            <p className="text-xs text-slate-400">Remaining Fee Due</p>
+            <p className="font-mono text-xl font-bold text-amber-300 mt-1">
               {formatMMK(totalDue)}
             </p>
-            <p className="text-xs text-slate-400">Pending collection</p>
           </div>
         </div>
       </div>
     );
   }
 
-  // USER VIEW: Personal Shop Ledger & Profit
+  // =========================================================
+  // USER WORKSPACE DASHBOARD
+  // =========================================================
   const todayISO = getTodayYangonISO();
-  const monthISO = getCurrentMonthYangonISO();
+  const monthPrefix = todayISO.slice(0, 7);
 
   const [
     monthOrders,
+    monthPayments,
     monthExpenses,
     products,
     stockInSums,
     adjustmentSums,
     soldSums,
+    customers,
+    allOrdersForDue,
+    allCustomerPayments,
+    suppliers,
+    allStockInsForDue,
+    allSupplierPayments,
   ] = await Promise.all([
     prisma.order.findMany({
       where: {
         userId: user.id,
         deletedAt: null,
-        orderDate: { startsWith: monthISO },
+        orderDate: { startsWith: monthPrefix },
       },
       include: {
         items: { select: { quantity: true, unitCost: true } },
+        _count: { select: { payments: { where: { deletedAt: null } } } },
       },
     }),
-    prisma.expense.findMany({
+    prisma.customerPayment.findMany({
       where: {
         userId: user.id,
         deletedAt: null,
-        date: { startsWith: monthISO },
+        date: { startsWith: monthPrefix },
       },
-      select: { amount: true },
+      select: { amount: true, paymentMethod: true },
+    }),
+    prisma.expense.aggregate({
+      where: {
+        userId: user.id,
+        deletedAt: null,
+        date: { startsWith: monthPrefix },
+      },
+      _sum: { amount: true },
     }),
     prisma.product.findMany({
       where: { userId: user.id, isArchived: false },
-      select: { id: true, name: true, minStock: true },
+      select: { id: true, name: true, unit: true, minStock: true },
     }),
     prisma.stockIn.groupBy({
       by: ["productId"],
@@ -175,205 +170,392 @@ export default async function DashboardHomePage() {
       where: { order: { userId: user.id, deletedAt: null } },
       _sum: { quantity: true },
     }),
+    prisma.customer.findMany({
+      where: { userId: user.id, isArchived: false },
+      select: { id: true, openingBalance: true },
+    }),
+    prisma.order.findMany({
+      where: { userId: user.id, deletedAt: null },
+      select: {
+        customerId: true,
+        totalAmount: true,
+        paidAmount: true,
+        _count: { select: { payments: { where: { deletedAt: null } } } },
+      },
+    }),
+    prisma.customerPayment.groupBy({
+      by: ["customerId"],
+      where: { userId: user.id, deletedAt: null },
+      _sum: { amount: true },
+    }),
+    prisma.supplier.findMany({
+      where: { userId: user.id, isArchived: false },
+      select: { id: true, openingBalance: true },
+    }),
+    prisma.stockIn.groupBy({
+      by: ["supplierId"],
+      where: { userId: user.id, deletedAt: null },
+      _sum: { totalCost: true },
+    }),
+    prisma.supplierPayment.groupBy({
+      by: ["supplierId"],
+      where: { userId: user.id, deletedAt: null },
+      _sum: { amount: true },
+    }),
   ]);
 
+  // Today metrics (Separated Paid vs Unpaid)
   const todayOrders = monthOrders.filter((o) => o.orderDate === todayISO);
   const todaySales = todayOrders.reduce((s, o) => s + o.totalAmount, 0);
+  const todayPaid = todayOrders.reduce((s, o) => s + o.paidAmount, 0);
+  const todayUnpaid = todayOrders.reduce(
+    (s, o) => s + Math.max(0, o.totalAmount - o.paidAmount),
+    0
+  );
   const todayCost = todayOrders.reduce(
     (s, o) =>
-      s + o.items.reduce((sum, it) => sum + it.unitCost * it.quantity, 0),
+      s + o.items.reduce((isum, it) => isum + it.unitCost * it.quantity, 0),
     0
   );
   const todayProfit = todaySales - todayCost;
 
-  const monthSales = monthOrders.reduce((s, o) => s + o.totalAmount, 0);
-  const monthCost = monthOrders.reduce(
-    (s, o) =>
-      s + o.items.reduce((sum, it) => sum + it.unitCost * it.quantity, 0),
+  // Monthly metrics (Separated Paid vs Unpaid)
+  const monthRevenue = monthOrders.reduce((s, o) => s + o.totalAmount, 0);
+  const monthPaid = monthOrders.reduce((s, o) => s + o.paidAmount, 0);
+  const monthUnpaid = monthOrders.reduce(
+    (s, o) => s + Math.max(0, o.totalAmount - o.paidAmount),
     0
   );
-  const monthGrossProfit = monthSales - monthCost;
-  const totalMonthExpenses = monthExpenses.reduce((s, e) => s + e.amount, 0);
-  const monthNetProfit = monthGrossProfit - totalMonthExpenses;
+  const monthCost = monthOrders.reduce(
+    (s, o) =>
+      s + o.items.reduce((isum, it) => isum + it.unitCost * it.quantity, 0),
+    0
+  );
+  const monthGrossProfit = monthRevenue - monthCost;
+  const monthExpenseTotal = monthExpenses._sum.amount ?? 0;
+  const monthNetProfit = monthGrossProfit - monthExpenseTotal;
 
-  const channelTotals = PAYMENT_METHODS.map((pm) => ({
-    ...pm,
-    total: monthOrders
-      .filter((o) => o.paymentMethod === pm.value)
-      .reduce((s, o) => s + o.totalAmount, 0),
-  }));
+  // Channel collection totals (actual collected amounts per channel)
+  const channelMap = new Map<string, number>();
+  for (const p of monthPayments) {
+    channelMap.set(
+      p.paymentMethod,
+      (channelMap.get(p.paymentMethod) ?? 0) + p.amount
+    );
+  }
+  for (const o of monthOrders) {
+    if (o._count.payments === 0 && o.paidAmount > 0 && o.paymentMethod) {
+      channelMap.set(
+        o.paymentMethod,
+        (channelMap.get(o.paymentMethod) ?? 0) + o.paidAmount
+      );
+    }
+  }
 
-  const inMap = new Map(stockInSums.map((s) => [s.productId, s._sum.quantity ?? 0]));
+  // All-time Customer Receivable Due
+  const activeCustomerIds = new Set(customers.map((c) => c.id));
+  const custOpening = customers.reduce((s, c) => s + c.openingBalance, 0);
+  const custOrdered = allOrdersForDue
+    .filter((o) => activeCustomerIds.has(o.customerId))
+    .reduce((s, o) => s + o.totalAmount, 0);
+  const custLegacyPaid = allOrdersForDue
+    .filter(
+      (o) =>
+        activeCustomerIds.has(o.customerId) &&
+        o._count.payments === 0 &&
+        o.paidAmount > 0
+    )
+    .reduce((s, o) => s + o.paidAmount, 0);
+  const custLoggedPaid = allCustomerPayments
+    .filter((p) => activeCustomerIds.has(p.customerId))
+    .reduce((s, p) => s + (p._sum.amount ?? 0), 0);
+  const totalCustomerReceivable = Math.max(
+    0,
+    custOpening + custOrdered - (custLegacyPaid + custLoggedPaid)
+  );
+
+  // All-time Supplier Payable Due
+  const activeSupplierIds = new Set(suppliers.map((s) => s.id));
+  const supOpening = suppliers.reduce((s, sup) => s + sup.openingBalance, 0);
+  const supPurchased = allStockInsForDue
+    .filter((si) => activeSupplierIds.has(si.supplierId))
+    .reduce((s, si) => s + (si._sum.totalCost ?? 0), 0);
+  const supPaid = allSupplierPayments
+    .filter((sp) => activeSupplierIds.has(sp.supplierId))
+    .reduce((s, sp) => s + (sp._sum.amount ?? 0), 0);
+  const totalSupplierPayable = Math.max(0, supOpening + supPurchased - supPaid);
+
+  // Low stock calculation with product unit
+  const inMap = new Map(
+    stockInSums.map((s) => [s.productId, s._sum.quantity ?? 0])
+  );
   const adjMap = new Map(
     adjustmentSums.map((a) => [a.productId, a._sum.quantity ?? 0])
   );
-  const soldMap = new Map(soldSums.map((o) => [o.productId, o._sum.quantity ?? 0]));
+  const soldMap = new Map(
+    soldSums.map((o) => [o.productId, o._sum.quantity ?? 0])
+  );
 
   const lowStockProducts = products
     .map((p) => ({
-      ...p,
+      id: p.id,
+      name: p.name,
+      unit: p.unit || "pcs",
+      minStock: p.minStock,
       stock:
-        (inMap.get(p.id) ?? 0) + (adjMap.get(p.id) ?? 0) - (soldMap.get(p.id) ?? 0),
+        (inMap.get(p.id) ?? 0) +
+        (adjMap.get(p.id) ?? 0) -
+        (soldMap.get(p.id) ?? 0),
     }))
-    .filter((p) => p.stock <= p.minStock);
+    .filter((p) => p.stock <= p.minStock)
+    .sort((a, b) => a.stock - b.stock);
 
   return (
     <div className="max-w-5xl mx-auto space-y-6">
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#191D2E] via-[#1C1628] to-[#261423] border border-[#323A58] p-6 sm:p-8 shadow-[0_16px_40px_-12px_rgba(0,0,0,0.6)] animate-fade-up">
-        <div className="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-rose-500/20 blur-3xl" />
-
-        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
-          <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#10131F]/80 border border-rose-500/35 text-xs font-semibold text-rose-300">
-              <Sparkles className="w-3.5 h-3.5 text-rose-400" />
-              <span>User Workspace • {monthISO}</span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-              Welcome back, {user.name}
-            </h1>
-            <p className="text-sm text-slate-300 max-w-xl">
-              Live sales revenue, product cost margins, and net profit summary
-              for your ledger.
-            </p>
-          </div>
-
-          <Link
-            href="/sales"
-            className="inline-flex items-center gap-2 px-4 py-3 bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white text-sm font-semibold rounded-2xl border border-rose-400/35 shadow-lg shadow-rose-950/60 transition-all shrink-0"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Record Sale</span>
-          </Link>
+      {/* Welcome Banner */}
+      <div className="rounded-3xl bg-gradient-to-r from-[#191D2E] via-[#22192E] to-[#2B1729] border border-[#323A57] p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-fade-up">
+        <div className="space-y-1.5">
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-full bg-[#111420]/80 border border-rose-500/35 text-rose-300">
+            <Sparkles className="w-3.5 h-3.5" />
+            User Workspace • {monthPrefix}
+          </span>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+            Welcome back, {user.name}
+          </h1>
+          <p className="text-sm text-slate-300">
+            Live sales revenue, collected vs credit dues, and net profit summary.
+          </p>
         </div>
+
+        <Link
+          href="/sales"
+          className="px-5 py-3 text-sm font-semibold rounded-2xl bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white border border-rose-400/30 shadow-lg shadow-rose-950/60 inline-flex items-center gap-2 self-start sm:self-auto transition-all"
+        >
+          <Plus className="w-4 h-4" />
+          <span>Record Sale</span>
+        </Link>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 animate-fade-up delay-75">
-        <div className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-4 sm:p-5 space-y-1.5">
+      {/* Top 4 KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 animate-fade-up delay-75">
+        {/* Card 1: Today's Sales */}
+        <div className="bg-[#171B2B] border border-[#2C334D] rounded-2xl p-4 space-y-1.5">
           <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Today&apos;s Sales</span>
+            <span>Today&apos;s Sales ({todayOrders.length})</span>
             <ShoppingBag className="w-4 h-4 text-rose-400" />
           </div>
-          <p className="font-mono text-lg sm:text-xl font-bold text-white">
+          <p className="font-mono text-2xl font-bold text-white">
             {formatMMK(todaySales)}
           </p>
-          <p className="font-mono text-xs text-emerald-400">
-            +{formatMMK(todayProfit)} profit ({todayOrders.length} orders)
-          </p>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono">
+            <span className="text-emerald-400">
+              Paid: {formatMMK(todayPaid)}
+            </span>
+            <span className="text-slate-500">•</span>
+            <span className="text-amber-300">
+              Due: {formatMMK(todayUnpaid)}
+            </span>
+          </div>
         </div>
 
-        <div className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-4 sm:p-5 space-y-1.5">
+        {/* Card 2: Monthly Revenue */}
+        <div className="bg-[#171B2B] border border-[#2C334D] rounded-2xl p-4 space-y-1.5">
           <div className="flex items-center justify-between text-xs text-slate-400">
             <span>Monthly Revenue</span>
-            <Wallet className="w-4 h-4 text-sky-400" />
+            <Calendar className="w-4 h-4 text-sky-400" />
           </div>
-          <p className="font-mono text-lg sm:text-xl font-bold text-white">
-            {formatMMK(monthSales)}
+          <p className="font-mono text-2xl font-bold text-white">
+            {formatMMK(monthRevenue)}
           </p>
-          <p className="font-mono text-xs text-slate-400">
-            Cost: {formatMMK(monthCost)}
-          </p>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono">
+            <span className="text-emerald-400">
+              Paid: {formatMMK(monthPaid)}
+            </span>
+            <span className="text-slate-500">•</span>
+            <span className="text-amber-300">
+              Unpaid: {formatMMK(monthUnpaid)}
+            </span>
+          </div>
         </div>
 
-        <div className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-4 sm:p-5 space-y-1.5">
+        {/* Card 3: Gross Profit */}
+        <div className="bg-[#171B2B] border border-[#2C334D] rounded-2xl p-4 space-y-1.5">
           <div className="flex items-center justify-between text-xs text-slate-400">
             <span>Gross Profit</span>
             <TrendingUp className="w-4 h-4 text-emerald-400" />
           </div>
-          <p className="font-mono text-lg sm:text-xl font-bold text-emerald-400">
+          <p
+            className={`font-mono text-2xl font-bold ${
+              monthGrossProfit >= 0 ? "text-emerald-400" : "text-rose-400"
+            }`}
+          >
             {formatMMK(monthGrossProfit)}
           </p>
-          <p className="font-mono text-xs text-rose-300">
-            Expenses: -{formatMMK(totalMonthExpenses)}
+          <p className="text-[11px] font-mono text-slate-400">
+            Today: {todayProfit >= 0 ? "+" : ""}
+            {formatMMK(todayProfit)} • Exp: -{formatMMK(monthExpenseTotal)}
           </p>
         </div>
 
-        <div className="bg-[#171B2B] border border-emerald-500/45 rounded-3xl p-4 sm:p-5 space-y-1.5">
-          <div className="flex items-center justify-between text-xs font-semibold text-emerald-300">
+        {/* Card 4: Net Profit */}
+        <div className="bg-[#171B2B] border border-emerald-500/45 rounded-2xl p-4 space-y-1.5">
+          <div className="flex items-center justify-between text-xs text-emerald-300">
             <span>Net Profit</span>
-            <Sparkles className="w-4 h-4 text-emerald-400" />
+            <Wallet className="w-4 h-4 text-emerald-400" />
           </div>
           <p
-            className={`font-mono text-lg sm:text-xl font-bold ${
+            className={`font-mono text-2xl font-bold ${
               monthNetProfit >= 0 ? "text-emerald-400" : "text-rose-400"
             }`}
           >
             {monthNetProfit >= 0 ? "+" : ""}
             {formatMMK(monthNetProfit)}
           </p>
-          <p className="text-[11px] text-slate-400">After operating expenses</p>
+          <p className="text-[11px] text-slate-400">
+            After operating expenses
+          </p>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 animate-fade-up delay-150">
+      {/* Receivable & Payable Quick Ledger Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 animate-fade-up delay-150">
+        <Link
+          href="/customers"
+          className="bg-[#171B2B] hover:bg-[#1C2134] border border-amber-500/40 rounded-2xl p-4 flex items-center justify-between transition-all"
+        >
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-400">
+              <Users className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="text-xs text-slate-400">
+                Customer Receivable (ရရန်ကျန်ငွေ)
+              </p>
+              <p className="font-mono text-lg font-bold text-amber-300 mt-0.5">
+                {formatMMK(totalCustomerReceivable)}
+              </p>
+            </div>
+          </div>
+          <span className="text-xs font-semibold text-amber-300 inline-flex items-center gap-1">
+            Customers <ArrowUpRight className="w-3.5 h-3.5" />
+          </span>
+        </Link>
+
+        <Link
+          href="/suppliers"
+          className="bg-[#171B2B] hover:bg-[#1C2134] border border-[#2C334D] hover:border-rose-500/45 rounded-2xl p-4 flex items-center justify-between transition-all"
+        >
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/35 text-rose-400">
+              <Truck className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="text-xs text-slate-400">
+                Supplier Payable (ပေးရန်ကျန်ငွေ)
+              </p>
+              <p className="font-mono text-lg font-bold text-rose-300 mt-0.5">
+                {formatMMK(totalSupplierPayable)}
+              </p>
+            </div>
+          </div>
+          <span className="text-xs font-semibold text-rose-300 inline-flex items-center gap-1">
+            Suppliers <ArrowUpRight className="w-3.5 h-3.5" />
+          </span>
+        </Link>
+      </div>
+
+      {/* Bottom Two-Column Section */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 animate-fade-up delay-225">
+        {/* Monthly Collections by Channel + Unpaid Credit */}
         <div className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-5 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="font-bold text-base text-white">
-              Monthly Sales by Channel
+              Monthly Collections &amp; Credit
             </h2>
             <Link
               href="/sales"
               className="text-xs font-semibold text-rose-300 hover:text-rose-200 inline-flex items-center gap-1"
             >
-              <span>All Sales</span>
-              <ArrowUpRight className="w-3.5 h-3.5" />
+              All Sales <ArrowUpRight className="w-3.5 h-3.5" />
             </Link>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            {channelTotals.map((ch) => (
-              <div
-                key={ch.value}
-                className="p-3.5 rounded-2xl bg-[#0F121D] border border-[#262C42] space-y-1"
-              >
-                <span
-                  className={`inline-block text-[11px] font-semibold px-2 py-0.5 rounded-md border ${ch.badgeClass}`}
+            {PAYMENT_METHODS.map((pm) => {
+              const collected = channelMap.get(pm.value) ?? 0;
+              return (
+                <div
+                  key={pm.value}
+                  className="p-3.5 rounded-2xl bg-[#0F121D] border border-[#262C42] space-y-1.5"
                 >
-                  {ch.label}
+                  <span
+                    className={`inline-block text-[11px] font-semibold px-2.5 py-0.5 rounded-md border ${pm.badgeClass}`}
+                  >
+                    {pm.shortLabel}
+                  </span>
+                  <p className="font-mono font-bold text-base text-white">
+                    {formatMMK(collected)}
+                  </p>
+                </div>
+              );
+            })}
+
+            {/* Unpaid Credit Due Tile */}
+            <div className="col-span-2 p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/35 flex items-center justify-between">
+              <div>
+                <span className="inline-block text-[11px] font-semibold px-2.5 py-0.5 rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                  Unpaid (Credit Due)
                 </span>
-                <p className="font-mono font-bold text-sm sm:text-base text-slate-100 pt-1">
-                  {formatMMK(ch.total)}
+                <p className="text-[11px] text-slate-400 mt-1">
+                  Remaining unpaid balance from this month&apos;s sales
                 </p>
               </div>
-            ))}
+              <p className="font-mono font-bold text-lg text-amber-300">
+                {formatMMK(monthUnpaid)}
+              </p>
+            </div>
           </div>
         </div>
 
+        {/* Low Stock Watch */}
         <div className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-5 space-y-4">
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
+            <h2 className="font-bold text-base text-white inline-flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 text-amber-400" />
-              <h2 className="font-bold text-base text-white">
-                Low Stock Watch ({lowStockProducts.length})
-              </h2>
-            </div>
+              <span>Low Stock Watch ({lowStockProducts.length})</span>
+            </h2>
             <Link
               href="/products"
               className="text-xs font-semibold text-rose-300 hover:text-rose-200 inline-flex items-center gap-1"
             >
-              <span>Inventory</span>
-              <ArrowUpRight className="w-3.5 h-3.5" />
+              Inventory <ArrowUpRight className="w-3.5 h-3.5" />
             </Link>
           </div>
 
           {lowStockProducts.length === 0 ? (
-            <div className="p-6 rounded-2xl bg-[#0F121D] border border-[#262C42] text-center space-y-1.5">
-              <Package className="w-6 h-6 text-emerald-400 mx-auto" />
-              <p className="text-xs text-slate-300 font-medium">
-                All products have healthy stock levels.
+            <div className="p-6 rounded-2xl bg-[#0F121D] border border-[#262C42] text-center">
+              <p className="text-xs text-slate-400">
+                All products are stocked above their minimum threshold.
               </p>
             </div>
           ) : (
-            <div className="space-y-2 max-h-48 overflow-y-auto">
-              {lowStockProducts.map((p) => (
+            <div className="space-y-2.5">
+              {lowStockProducts.slice(0, 6).map((p) => (
                 <div
                   key={p.id}
-                  className="px-3.5 py-2.5 rounded-2xl bg-[#0F121D] border border-amber-500/30 flex items-center justify-between gap-2 text-xs"
+                  className="px-4 py-3 rounded-2xl bg-[#0F121D] border border-[#262C42] flex items-center justify-between gap-3"
                 >
-                  <span className="font-semibold text-slate-100 truncate">
+                  <span className="font-semibold text-sm text-slate-100 truncate">
                     {p.name}
                   </span>
-                  <span className="font-mono font-bold text-amber-300 shrink-0">
-                    {p.stock} left
+                  <span
+                    className={`font-mono text-xs font-bold px-2.5 py-0.5 rounded-full border shrink-0 ${
+                      p.stock <= 0
+                        ? "bg-rose-500/15 text-rose-300 border-rose-500/40"
+                        : "bg-amber-500/15 text-amber-300 border-amber-500/40"
+                    }`}
+                  >
+                    {p.stock} {p.unit} left
                   </span>
                 </div>
               ))}

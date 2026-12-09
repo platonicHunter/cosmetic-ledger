@@ -28,6 +28,8 @@ import {
   Loader2,
   X,
   AlertCircle,
+  Wallet,
+  CheckCircle2,
 } from "lucide-react";
 
 export type SellableProduct = {
@@ -90,7 +92,12 @@ export default function SalesClient({
   todayISO: string;
 }) {
   const [search, setSearch] = useState("");
-  const [dateFilter, setDateFilter] = useState<"ALL" | "TODAY" | "MONTH">("MONTH");
+  const [dateFilter, setDateFilter] = useState<"ALL" | "TODAY" | "MONTH">(
+    "MONTH",
+  );
+  const [statusFilter, setStatusFilter] = useState<
+    "ALL" | "PAID" | "PARTIAL" | "UNPAID"
+  >("ALL");
   const [isPending, startTransition] = useTransition();
 
   // New Sale POS Drawer
@@ -98,8 +105,11 @@ export default function SalesClient({
   const [orderDate, setOrderDate] = useState(todayISO);
   const [selectedCustomerId, setSelectedCustomerId] = useState("");
   const [newCustomerName, setNewCustomerName] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethodValue>("CASH");
-  const [paidMode, setPaidMode] = useState<"FULL" | "PARTIAL" | "UNPAID">("FULL");
+  const [paymentMethod, setPaymentMethod] =
+    useState<PaymentMethodValue>("CASH");
+  const [paidMode, setPaidMode] = useState<"FULL" | "PARTIAL" | "UNPAID">(
+    "FULL",
+  );
   const [partialPaidInput, setPartialPaidInput] = useState("");
   const [discount, setDiscount] = useState("0");
   const [note, setNote] = useState("");
@@ -107,7 +117,8 @@ export default function SalesClient({
 
   const currentMonth = todayISO.slice(0, 7);
 
-  const filteredOrders = orders.filter((o) => {
+  // Filter by date & search first for accurate period KPI breakdown
+  const dateAndSearchOrders = orders.filter((o) => {
     if (dateFilter === "TODAY" && o.orderDate !== todayISO) return false;
     if (dateFilter === "MONTH" && !o.orderDate.startsWith(currentMonth))
       return false;
@@ -115,16 +126,29 @@ export default function SalesClient({
       const q = search.trim().toLowerCase();
       const matchCustomer = o.customerName.toLowerCase().includes(q);
       const matchItem = o.items.some((it) =>
-        it.productName.toLowerCase().includes(q)
+        it.productName.toLowerCase().includes(q),
       );
       return matchCustomer || matchItem;
     }
     return true;
   });
 
-  const periodRevenue = filteredOrders.reduce((s, o) => s + o.totalAmount, 0);
-  const periodCost = filteredOrders.reduce((s, o) => s + o.totalCost, 0);
-  const periodProfit = filteredOrders.reduce((s, o) => s + o.profit, 0);
+  const periodTotalSales = dateAndSearchOrders.reduce(
+    (s, o) => s + o.totalAmount,
+    0,
+  );
+  const periodPaid = dateAndSearchOrders.reduce((s, o) => s + o.paidAmount, 0);
+  const periodUnpaid = dateAndSearchOrders.reduce(
+    (s, o) => s + Math.max(0, o.totalAmount - o.paidAmount),
+    0,
+  );
+  const periodProfit = dateAndSearchOrders.reduce((s, o) => s + o.profit, 0);
+
+  // Apply payment status filter for displayed list
+  const filteredOrders = dateAndSearchOrders.filter((o) => {
+    if (statusFilter !== "ALL" && o.status !== statusFilter) return false;
+    return true;
+  });
 
   const productOptions = products.map((p) => ({
     id: p.id,
@@ -163,7 +187,7 @@ export default function SalesClient({
               unitPrice: String(firstAvailable.defaultSellPrice),
             },
           ]
-        : []
+        : [],
     );
     setPosOpen(true);
   }
@@ -185,7 +209,7 @@ export default function SalesClient({
 
   function updateLine(key: string, patch: Partial<CartLine>) {
     setLines((prev) =>
-      prev.map((line) => (line.key === key ? { ...line, ...patch } : line))
+      prev.map((line) => (line.key === key ? { ...line, ...patch } : line)),
     );
   }
 
@@ -201,7 +225,7 @@ export default function SalesClient({
     const qty = Math.max(0, Number(line.quantity) || 0);
     requestedByProduct.set(
       line.productId,
-      (requestedByProduct.get(line.productId) ?? 0) + qty
+      (requestedByProduct.get(line.productId) ?? 0) + qty,
     );
   }
 
@@ -217,7 +241,10 @@ export default function SalesClient({
     return sum + qty * (prod?.defaultCostPrice ?? 0);
   }, 0);
 
-  const cartDiscount = Math.min(cartSubtotal, Math.max(0, Number(discount) || 0));
+  const cartDiscount = Math.min(
+    cartSubtotal,
+    Math.max(0, Number(discount) || 0),
+  );
   const cartGrandTotal = Math.max(0, cartSubtotal - cartDiscount);
   const cartEstimatedProfit = cartGrandTotal - cartCost;
 
@@ -225,27 +252,26 @@ export default function SalesClient({
     paidMode === "FULL"
       ? cartGrandTotal
       : paidMode === "UNPAID"
-      ? 0
-      : Math.min(cartGrandTotal, Math.max(0, Number(partialPaidInput) || 0));
+        ? 0
+        : Math.min(cartGrandTotal, Math.max(0, Number(partialPaidInput) || 0));
   const computedDue = Math.max(0, cartGrandTotal - computedPaidNow);
 
   function handleSaveSale(e: React.FormEvent) {
     e.preventDefault();
 
-    // Check stock availability before submitting
     for (const [pid, reqQty] of requestedByProduct.entries()) {
       const prod = productMap.get(pid);
       if (!prod) continue;
       const unitLabel = prod.unit || "pcs";
       if (prod.currentStock <= 0) {
         toast.error(
-          `"${prod.name}" တွင် လက်ကျန် Stock မရှိတော့ပါ (0 ${unitLabel})`
+          `"${prod.name}" တွင် လက်ကျန် Stock မရှိတော့ပါ (0 ${unitLabel})`,
         );
         return;
       }
       if (reqQty > prod.currentStock) {
         toast.error(
-          `"${prod.name}" လက်ကျန်မလုံလောက်ပါ (လက်ကျန် ${prod.currentStock} ${unitLabel} သာရှိသည်)`
+          `"${prod.name}" လက်ကျန်မလုံလောက်ပါ (လက်ကျန် ${prod.currentStock} ${unitLabel} သာရှိသည်)`,
         );
         return;
       }
@@ -253,7 +279,7 @@ export default function SalesClient({
 
     if (computedDue > 0 && !selectedCustomerId && !newCustomerName.trim()) {
       toast.error(
-        "Please select or enter a customer name for unpaid/partial sales"
+        "Please select or enter a customer name for unpaid/partial sales",
       );
       return;
     }
@@ -283,7 +309,7 @@ export default function SalesClient({
         toast.success(
           computedDue > 0
             ? `Sale saved • Balance due: ${formatMMK(computedDue)}`
-            : "Sale recorded and profit updated"
+            : "Sale recorded and profit updated",
         );
       }
     });
@@ -298,7 +324,8 @@ export default function SalesClient({
             Sales &amp; Profit Ledger
           </h1>
           <p className="text-sm text-slate-400 mt-0.5">
-            Record cash or credit sales and track realized profit per order
+            Track collected cash, unpaid credit dues, and realized profit per
+            order
           </p>
         </div>
 
@@ -312,30 +339,57 @@ export default function SalesClient({
         </Button>
       </div>
 
-      {/* Period Summary Strip */}
-      <div className="grid grid-cols-3 gap-3.5 animate-fade-up delay-75">
+      {/* 4-Card Period Summary Strip (Paid vs Unpaid Separated) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 animate-fade-up delay-75">
         <Card className="bg-[#171B2B] border-[#2C334D] rounded-2xl">
           <CardContent className="p-4">
-            <p className="text-xs text-slate-400">Sales Revenue</p>
+            <p className="text-xs text-slate-400">Total Sales</p>
             <p className="font-mono text-base sm:text-xl font-bold text-white mt-1">
-              {formatMMK(periodRevenue)}
+              {formatMMK(periodTotalSales)}
             </p>
           </CardContent>
         </Card>
 
-        <Card className="bg-[#171B2B] border-[#2C334D] rounded-2xl">
-          <CardContent className="p-4">
-            <p className="text-xs text-slate-400">Product Cost</p>
-            <p className="font-mono text-base sm:text-xl font-bold text-slate-300 mt-1">
-              {formatMMK(periodCost)}
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card className="bg-[#171B2B] border-emerald-500/45 rounded-2xl">
+        <Card className="bg-[#171B2B] border-emerald-500/35 rounded-2xl">
           <CardContent className="p-4">
             <div className="flex items-center gap-1.5 text-xs text-emerald-300">
-              <TrendingUp className="w-3.5 h-3.5" />
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>Paid (Collected)</span>
+            </div>
+            <p className="font-mono text-base sm:text-xl font-bold text-emerald-300 mt-1">
+              {formatMMK(periodPaid)}
+            </p>
+          </CardContent>
+        </Card>
+
+        <button
+          type="button"
+          onClick={() =>
+            setStatusFilter(statusFilter === "UNPAID" ? "ALL" : "UNPAID")
+          }
+          className={`text-left bg-[#171B2B] border rounded-2xl transition-all ${
+            statusFilter === "UNPAID"
+              ? "border-amber-400 bg-[#1E2336]"
+              : periodUnpaid > 0
+                ? "border-amber-500/45 hover:bg-[#1C2134]"
+                : "border-[#2C334D]"
+          }`}
+        >
+          <div className="p-4">
+            <div className="flex items-center gap-1.5 text-xs text-amber-300">
+              <Wallet className="w-3.5 h-3.5" />
+              <span>Unpaid (Credit Due)</span>
+            </div>
+            <p className="font-mono text-base sm:text-xl font-bold text-amber-300 mt-1">
+              {formatMMK(periodUnpaid)}
+            </p>
+          </div>
+        </button>
+
+        <Card className="bg-[#171B2B] border-[#2C334D] rounded-2xl">
+          <CardContent className="p-4">
+            <div className="flex items-center gap-1.5 text-xs text-slate-300">
+              <TrendingUp className="w-3.5 h-3.5 text-emerald-400" />
               <span>Gross Profit</span>
             </div>
             <p
@@ -350,39 +404,87 @@ export default function SalesClient({
         </Card>
       </div>
 
-      {/* Filters */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-up delay-150">
-        <div className="inline-flex p-1 rounded-2xl bg-[#111420] border border-[#262C42] self-start">
-          {(
-            [
-              { id: "TODAY", label: "Today" },
-              { id: "MONTH", label: "This Month" },
-              { id: "ALL", label: "All Records" },
-            ] as const
-          ).map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setDateFilter(t.id)}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all ${
-                dateFilter === t.id
-                  ? "bg-[#1D2338] text-white border border-[#343E60]"
-                  : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
+      {/* Date, Payment Status & Search Filters */}
+      <div className="space-y-2.5 animate-fade-up delay-150">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="inline-flex p-1 rounded-2xl bg-[#111420] border border-[#262C42] self-start">
+            {(
+              [
+                { id: "TODAY", label: "Today" },
+                { id: "MONTH", label: "This Month" },
+                { id: "ALL", label: "All Records" },
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setDateFilter(t.id)}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+                  dateFilter === t.id
+                    ? "bg-[#1D2338] text-white border border-[#343E60]"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="relative flex-1 sm:max-w-xs">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search item or buyer..."
+              className="pl-9 rounded-xl bg-[#171B2B] border-[#2C334D] text-slate-100 placeholder:text-slate-500"
+            />
+          </div>
         </div>
 
-        <div className="relative flex-1 sm:max-w-xs">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search item or buyer..."
-            className="pl-9 rounded-xl bg-[#171B2B] border-[#2C334D] text-slate-100 placeholder:text-slate-500"
-          />
+        {/* Status Pills */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              { id: "ALL", label: `All (${dateAndSearchOrders.length})` },
+              {
+                id: "PAID",
+                label: `Paid (${
+                  dateAndSearchOrders.filter((o) => o.status === "PAID").length
+                })`,
+              },
+              {
+                id: "PARTIAL",
+                label: `Partial (${
+                  dateAndSearchOrders.filter((o) => o.status === "PARTIAL")
+                    .length
+                })`,
+              },
+              {
+                id: "UNPAID",
+                label: `Unpaid (${
+                  dateAndSearchOrders.filter((o) => o.status === "UNPAID")
+                    .length
+                })`,
+              },
+            ] as const
+          ).map((st) => (
+            <button
+              key={st.id}
+              type="button"
+              onClick={() => setStatusFilter(st.id)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all ${
+                statusFilter === st.id
+                  ? st.id === "UNPAID"
+                    ? "bg-amber-500/20 text-amber-300 border-amber-500/45"
+                    : st.id === "PAID"
+                      ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/45"
+                      : "bg-rose-500/20 text-rose-300 border-rose-500/45"
+                  : "bg-[#171B2B] text-slate-400 border-[#2C334D] hover:text-slate-200"
+              }`}
+            >
+              {st.label}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -393,14 +495,17 @@ export default function SalesClient({
             <CardContent className="p-8 text-center space-y-2">
               <ShoppingBag className="w-8 h-8 text-rose-400 mx-auto" />
               <p className="text-sm text-slate-400">
-                No sales records found for this period.
+                No sales records match your current filter.
               </p>
             </CardContent>
           </Card>
         ) : (
           filteredOrders.map((order) => {
             const payMeta = getPaymentMethodMeta(order.paymentMethod);
-            const balanceDue = Math.max(0, order.totalAmount - order.paidAmount);
+            const balanceDue = Math.max(
+              0,
+              order.totalAmount - order.paidAmount,
+            );
 
             return (
               <Card
@@ -429,8 +534,8 @@ export default function SalesClient({
                           order.status === "PAID"
                             ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/35"
                             : order.status === "PARTIAL"
-                            ? "bg-amber-500/15 text-amber-300 border-amber-500/35"
-                            : "bg-rose-500/15 text-rose-300 border-rose-500/35"
+                              ? "bg-amber-500/15 text-amber-300 border-amber-500/35"
+                              : "bg-rose-500/15 text-rose-300 border-rose-500/35"
                         }`}
                       >
                         {order.status}
@@ -477,7 +582,7 @@ export default function SalesClient({
                         onClick={() => {
                           if (
                             !confirm(
-                              "Void this sale and restore product stock?"
+                              "Void this sale and restore product stock?",
                             )
                           )
                             return;
@@ -546,8 +651,8 @@ export default function SalesClient({
       >
         {products.length === 0 ? (
           <p className="text-sm text-slate-400 py-4">
-            Please add at least one product in the Products page before recording
-            a sale.
+            Please add at least one product in the Products page before
+            recording a sale.
           </p>
         ) : (
           <form onSubmit={handleSaveSale} className="space-y-4">
@@ -634,7 +739,7 @@ export default function SalesClient({
                             const selected = productMap.get(id);
                             if (selected && selected.currentStock <= 0) {
                               toast.error(
-                                `"${selected.name}" တွင် လက်ကျန် Stock မရှိတော့ပါ (0 ${selected.unit || "pcs"})`
+                                `"${selected.name}" တွင် လက်ကျန် Stock မရှိတော့ပါ (0 ${selected.unit || "pcs"})`,
                               );
                             }
                             updateLine(line.key, {
@@ -683,9 +788,13 @@ export default function SalesClient({
                           onChange={(e) => {
                             const nextVal = e.target.value;
                             const num = Number(nextVal) || 0;
-                            if (prod && prod.currentStock > 0 && num > prod.currentStock) {
+                            if (
+                              prod &&
+                              prod.currentStock > 0 &&
+                              num > prod.currentStock
+                            ) {
                               toast.warning(
-                                `"${prod.name}" လက်ကျန် ${prod.currentStock} ${unitLabel} သာရှိပါသည်`
+                                `"${prod.name}" လက်ကျန် ${prod.currentStock} ${unitLabel} သာရှိပါသည်`,
                               );
                             }
                             updateLine(line.key, { quantity: nextVal });
