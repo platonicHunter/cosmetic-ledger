@@ -74,3 +74,20 @@ export function formatMMK(amount: number | string | null | undefined): string {
   if (Number.isNaN(numeric)) return "0 Ks";
   return `${Math.round(numeric).toLocaleString("en-US")} Ks`;
 }
+
+export const PRODUCT_UNITS = [
+  "pcs",
+  "box",
+  "bottle",
+  "pack",
+  "set",
+  "tube",
+  "jar",
+  "sheet",
+  "pair",
+  "dozen",
+  "ဗူး",
+  "ချောင်း",
+  "ထုပ်",
+  "ကဒ်",
+] as const;

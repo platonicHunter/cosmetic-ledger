@@ -16,6 +16,11 @@ async function requireUser() {
 const productSchema = z.object({
   name: z.string().trim().min(1, "Product name is required"),
   categoryId: z.string().trim().optional(),
+  unit: z.string().trim().min(1, "Unit is required").default("pcs"),
+  date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date")
+    .optional(),
   defaultCostPrice: z.coerce.number().int().min(0, "Cost price cannot be negative"),
   defaultSellPrice: z.coerce.number().int().min(0, "Sell price cannot be negative"),
   minStock: z.coerce.number().int().min(0).default(2),
@@ -36,15 +41,19 @@ export async function createProductAction(input: z.infer<typeof productSchema>) 
     return { error: "A product with this name already exists" };
   }
 
+  const entryDate = parsed.data.date || getTodayYangonISO();
+
   await prisma.$transaction(async (tx) => {
     const product = await tx.product.create({
       data: {
         userId: user.id,
         categoryId: parsed.data.categoryId || null,
         name: parsed.data.name,
+        unit: parsed.data.unit || "pcs",
         defaultCostPrice: parsed.data.defaultCostPrice,
         defaultSellPrice: parsed.data.defaultSellPrice,
         minStock: parsed.data.minStock,
+        createdAt: new Date(`${entryDate}T12:00:00+06:30`),
       },
     });
 
@@ -53,7 +62,7 @@ export async function createProductAction(input: z.infer<typeof productSchema>) 
         data: {
           userId: user.id,
           productId: product.id,
-          date: getTodayYangonISO(),
+          date: entryDate,
           quantity: parsed.data.openingStock,
           reason: "OPENING_STOCK",
           note: "Initial opening stock",
@@ -63,16 +72,19 @@ export async function createProductAction(input: z.infer<typeof productSchema>) 
   });
 
   revalidatePath("/products");
+  revalidatePath("/sales");
   revalidatePath("/");
   return { success: true };
 }
 
 export async function updateProductAction(
   productId: string,
-  input: Omit<z.infer<typeof productSchema>, "openingStock">
+  input: Omit<z.infer<typeof productSchema>, "openingStock" | "date">
 ) {
   const user = await requireUser();
-  const parsed = productSchema.omit({ openingStock: true }).safeParse(input);
+  const parsed = productSchema
+    .omit({ openingStock: true, date: true })
+    .safeParse(input);
   if (!parsed.success) {
     return { error: parsed.error.issues[0].message };
   }
@@ -98,6 +110,7 @@ export async function updateProductAction(
     data: {
       name: parsed.data.name,
       categoryId: parsed.data.categoryId || null,
+      unit: parsed.data.unit || "pcs",
       defaultCostPrice: parsed.data.defaultCostPrice,
       defaultSellPrice: parsed.data.defaultSellPrice,
       minStock: parsed.data.minStock,
@@ -105,6 +118,8 @@ export async function updateProductAction(
   });
 
   revalidatePath("/products");
+  revalidatePath("/sales");
+  revalidatePath("/");
   return { success: true };
 }
 
@@ -264,5 +279,6 @@ export async function deleteStockAdjustmentAction(adjustmentId: string) {
   });
 
   revalidatePath("/products");
+  revalidatePath("/");
   return { success: true };
 }

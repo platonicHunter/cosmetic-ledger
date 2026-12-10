@@ -145,6 +145,7 @@
 
 :root,
 .dark {
+  color-scheme: dark;
   --background: #0B0D14;
   --foreground: #F1F5F9;
   --card: #171B2B;
