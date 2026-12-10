@@ -34,6 +34,7 @@ import {
   Wallet,
   CheckCircle2,
   Receipt,
+  Truck,
 } from "lucide-react";
 
 export type SellableProduct = {
@@ -52,6 +53,7 @@ export type SaleOrderRow = {
   customerName: string;
   subtotal: number;
   discount: number;
+  deliveryFee: number;
   totalAmount: number;
   paidAmount: number;
   status: string;
@@ -121,6 +123,7 @@ export default function SalesClient({
   );
   const [partialPaidInput, setPartialPaidInput] = useState("");
   const [discount, setDiscount] = useState("0");
+  const [deliveryFee, setDeliveryFee] = useState("0");
   const [note, setNote] = useState("");
   const [lines, setLines] = useState<CartLine[]>([]);
 
@@ -183,6 +186,7 @@ export default function SalesClient({
     setPaidMode("FULL");
     setPartialPaidInput("");
     setDiscount("0");
+    setDeliveryFee("0");
     setNote("");
     setLines(
       firstAvailable
@@ -251,8 +255,13 @@ export default function SalesClient({
     cartSubtotal,
     Math.max(0, Number(discount) || 0),
   );
-  const cartGrandTotal = Math.max(0, cartSubtotal - cartDiscount);
-  const cartEstimatedProfit = cartGrandTotal - cartCost;
+  const cartDeliveryFee = Math.max(0, Number(deliveryFee) || 0);
+  const cartGrandTotal = Math.max(
+    0,
+    cartSubtotal - cartDiscount + cartDeliveryFee,
+  );
+  const cartEstimatedProfit =
+    Math.max(0, cartSubtotal - cartDiscount) - cartCost;
 
   const computedPaidNow =
     paidMode === "FULL"
@@ -300,6 +309,7 @@ export default function SalesClient({
         paidAmount: computedPaidNow,
         paymentMethod: computedPaidNow > 0 ? paymentMethod : undefined,
         discount: Number(discount || 0),
+        deliveryFee: Number(deliveryFee || 0),
         note,
         items: lines.map((l) => ({
           productId: l.productId,
@@ -554,6 +564,15 @@ export default function SalesClient({
                           {payMeta.shortLabel}
                         </Badge>
                       )}
+                      {order.deliveryFee > 0 && (
+                        <Badge
+                          variant="outline"
+                          className="text-[10px] bg-sky-500/15 text-sky-300 border-sky-500/35"
+                        >
+                          <Truck className="w-3 h-3 mr-1" />
+                          Deli: {formatMMK(order.deliveryFee)}
+                        </Badge>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-2 self-end sm:self-auto">
@@ -663,7 +682,7 @@ export default function SalesClient({
         open={posOpen}
         onClose={() => setPosOpen(false)}
         title="Record New Sale"
-        subtitle="Pick date, customer, items, and paid or credit amount"
+        subtitle="Pick date, customer, items, delivery fee, and payment"
       >
         {products.length === 0 ? (
           <p className="text-sm text-slate-400 py-4">
@@ -869,7 +888,7 @@ export default function SalesClient({
               })}
             </div>
 
-            {/* Discount & Note */}
+            {/* Discount & Delivery Fee */}
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
@@ -886,15 +905,29 @@ export default function SalesClient({
 
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  Note (Optional)
+                  Delivery Fee (ပို့ဆောင်ခ)
                 </label>
                 <Input
-                  placeholder="Optional remark"
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  className="rounded-2xl bg-[#0E111B] border-[#2B324B] text-slate-100"
+                  type="number"
+                  min={0}
+                  placeholder="0"
+                  value={deliveryFee}
+                  onChange={(e) => setDeliveryFee(e.target.value)}
+                  className="rounded-2xl bg-[#0E111B] border-[#2B324B] font-mono text-slate-100"
                 />
               </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                Note (Optional)
+              </label>
+              <Input
+                placeholder="Delivery address / remark (optional)"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                className="rounded-2xl bg-[#0E111B] border-[#2B324B] text-slate-100"
+              />
             </div>
 
             {/* Payment Status & Amount */}
@@ -959,7 +992,21 @@ export default function SalesClient({
             {/* Live Profit & Due Summary Box */}
             <div className="rounded-2xl bg-[#0E111B] border border-[#2B324B] p-4 space-y-2 text-xs">
               <div className="flex justify-between text-slate-400">
-                <span>Total Selling Amount</span>
+                <span>Product Subtotal</span>
+                <span className="font-mono text-slate-200">
+                  {formatMMK(cartSubtotal)}
+                </span>
+              </div>
+              {cartDeliveryFee > 0 && (
+                <div className="flex justify-between text-sky-300">
+                  <span>Delivery Fee</span>
+                  <span className="font-mono">
+                    +{formatMMK(cartDeliveryFee)}
+                  </span>
+                </div>
+              )}
+              <div className="flex justify-between text-slate-300 font-semibold">
+                <span>Total Billed Amount</span>
                 <span className="font-mono font-bold text-sm text-white">
                   {formatMMK(cartGrandTotal)}
                 </span>
@@ -977,7 +1024,7 @@ export default function SalesClient({
                 </div>
               )}
               <div className="flex justify-between pt-2 border-t border-[#252B42] font-bold text-sm">
-                <span className="text-emerald-300">Gross Profit Earned</span>
+                <span className="text-emerald-300">Product Gross Profit</span>
                 <span
                   className={`font-mono ${
                     cartEstimatedProfit >= 0

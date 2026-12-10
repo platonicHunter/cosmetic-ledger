@@ -70,7 +70,6 @@ export default function ReceiptVoucherModal({
       subtitle="Save as PNG image to send via Messenger/Viber or print directly"
     >
       <div className="space-y-4">
-        {/* Printable / Capturable White Receipt Card */}
         <div
           id="receipt-voucher-printable"
           ref={receiptRef}
@@ -164,6 +163,15 @@ export default function ReceiptVoucherModal({
                 <span>Discount</span>
                 <span className="font-mono">
                   -{formatMMK(currentOrder.discount)}
+                </span>
+              </div>
+            )}
+
+            {currentOrder.deliveryFee > 0 && (
+              <div className="flex justify-between text-slate-700">
+                <span>Delivery Fee (ပို့ဆောင်ခ)</span>
+                <span className="font-mono">
+                  +{formatMMK(currentOrder.deliveryFee)}
                 </span>
               </div>
             )}

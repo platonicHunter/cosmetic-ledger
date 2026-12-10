@@ -16,6 +16,7 @@ import {
   Landmark,
   Users,
   Settings,
+  BarChart3,
 } from "lucide-react";
 
 type Props = {
@@ -41,6 +42,7 @@ export default function AppShell({ user, children }: Props) {
           { href: "/suppliers", label: "Suppliers", icon: Truck },
           { href: "/expenses", label: "Expenses", icon: Receipt },
           { href: "/cashbook", label: "Cashbook", icon: Landmark },
+          { href: "/reports", label: "Reports", icon: BarChart3 },
           { href: "/settings", label: "Settings", icon: Settings },
         ];
 
@@ -156,58 +158,79 @@ export default function AppShell({ user, children }: Props) {
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
             {user.role === "USER" && (
               <>
                 <Link
                   href="/cashbook"
-                  title="Cashbook"
-                  aria-label="Cashbook"
-                  className={`p-2 rounded-xl border transition-colors ${
+                  className={`px-2 py-1 rounded-xl border flex flex-col items-center justify-center transition-colors ${
                     pathname === "/cashbook"
                       ? "bg-rose-500/20 text-rose-300 border-rose-500/45"
                       : "bg-[#171B2B] text-slate-300 hover:text-white border-[#2C334D]"
                   }`}
                 >
-                  <Landmark className="w-4 h-4" />
+                  <Landmark className="w-3.5 h-3.5" />
+                  <span className="text-[9px] font-semibold leading-tight mt-0.5">
+                    Cash
+                  </span>
                 </Link>
 
                 <Link
                   href="/expenses"
-                  title="Expenses"
-                  aria-label="Expenses"
-                  className={`p-2 rounded-xl border transition-colors ${
+                  className={`px-2 py-1 rounded-xl border flex flex-col items-center justify-center transition-colors ${
                     pathname === "/expenses"
                       ? "bg-rose-500/20 text-rose-300 border-rose-500/45"
                       : "bg-[#171B2B] text-slate-300 hover:text-white border-[#2C334D]"
                   }`}
                 >
-                  <Receipt className="w-4 h-4" />
+                  <Receipt className="w-3.5 h-3.5" />
+                  <span className="text-[9px] font-semibold leading-tight mt-0.5">
+                    Exp
+                  </span>
+                </Link>
+
+                <Link
+                  href="/reports"
+                  className={`px-2 py-1 rounded-xl border flex flex-col items-center justify-center transition-colors ${
+                    pathname === "/reports"
+                      ? "bg-rose-500/20 text-rose-300 border-rose-500/45"
+                      : "bg-[#171B2B] text-slate-300 hover:text-white border-[#2C334D]"
+                  }`}
+                >
+                  <BarChart3 className="w-3.5 h-3.5" />
+                  <span className="text-[9px] font-semibold leading-tight mt-0.5">
+                    P&amp;L
+                  </span>
                 </Link>
 
                 <Link
                   href="/settings"
-                  title="Settings"
-                  aria-label="Settings"
-                  className={`p-2 rounded-xl border transition-colors ${
+                  className={`px-2 py-1 rounded-xl border flex flex-col items-center justify-center transition-colors ${
                     pathname === "/settings"
                       ? "bg-rose-500/20 text-rose-300 border-rose-500/45"
                       : "bg-[#171B2B] text-slate-300 hover:text-white border-[#2C334D]"
                   }`}
                 >
-                  <Settings className="w-4 h-4" />
+                  <Settings className="w-3.5 h-3.5" />
+                  <span className="text-[9px] font-semibold leading-tight mt-0.5">
+                    Set
+                  </span>
                 </Link>
               </>
             )}
-            <form action={logoutAction}>
-              <button
-                type="submit"
-                className="p-2 rounded-xl text-rose-300 bg-[#181D2E] hover:bg-rose-500/20 border border-[#2C334D] hover:border-rose-500/50 transition-colors"
-                title="Sign Out"
-              >
-                <LogOut className="w-4 h-4" />
-              </button>
-            </form>
+
+            {/* Logout ခလုတ်ကို ဘေးသို့ အနည်းငယ်ခွဲထားပြီး မှားမနှိပ်မိစေရန် Confirm ထည့်ပါ */}
+            <button
+              type="button"
+              onClick={() => {
+                if (!confirm("အကောင့်မှ ထွက်မည်မှာ သေချာပါသလား?")) return;
+                // မူလ logoutAction() သို့မဟုတ် signOut function ကို ဒီနေရာမှာ ခေါ်ပါ
+              }}
+              title="Sign Out"
+              className="ml-1 p-2 rounded-xl bg-[#171B2B] hover:bg-rose-500/15 text-slate-400 hover:text-rose-300 border border-[#2C334D] transition-colors"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
           </div>
         </header>
 

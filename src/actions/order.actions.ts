@@ -24,6 +24,7 @@ const createSaleSchema = z.object({
   paidAmount: z.coerce.number().int().min(0).default(0),
   paymentMethod: z.enum(["CASH", "KPAY", "WAVEPAY", "AYAPAY"]).optional(),
   discount: z.coerce.number().int().min(0).default(0),
+  deliveryFee: z.coerce.number().int().min(0).default(0),
   note: z.string().trim().optional(),
   items: z.array(orderItemSchema).min(1, "Add at least one product item"),
 });
@@ -71,7 +72,8 @@ export async function createSaleAction(
 
   const subtotal = lineItems.reduce((sum, item) => sum + item.total, 0);
   const discount = Math.min(subtotal, parsed.data.discount);
-  const totalAmount = Math.max(0, subtotal - discount);
+  const deliveryFee = Math.max(0, parsed.data.deliveryFee);
+  const totalAmount = Math.max(0, subtotal - discount + deliveryFee);
   const paidAmount = Math.min(totalAmount, Math.max(0, parsed.data.paidAmount));
   const status: "PAID" | "PARTIAL" | "UNPAID" =
     paidAmount >= totalAmount ? "PAID" : paidAmount > 0 ? "PARTIAL" : "UNPAID";
@@ -170,7 +172,7 @@ export async function createSaleAction(
           orderDate: parsed.data.orderDate,
           subtotal,
           discount,
-          deliveryFee: 0,
+          deliveryFee,
           totalAmount,
           paidAmount,
           status,
@@ -211,6 +213,7 @@ export async function createSaleAction(
   revalidatePath("/customers");
   revalidatePath("/products");
   revalidatePath("/cashbook");
+  revalidatePath("/reports");
   revalidatePath("/");
   return { success: true };
 }
@@ -239,6 +242,7 @@ export async function deleteSaleAction(orderId: string) {
   revalidatePath(`/customers/${order.customerId}`);
   revalidatePath("/products");
   revalidatePath("/cashbook");
+  revalidatePath("/reports");
   revalidatePath("/");
   return { success: true };
 }

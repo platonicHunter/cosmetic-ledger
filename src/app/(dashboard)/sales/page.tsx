@@ -93,6 +93,7 @@ export default async function SalesPage() {
       (sum, it) => sum + it.unitCost * it.quantity,
       0,
     );
+    const netProductRevenue = Math.max(0, o.subtotal - o.discount);
     return {
       id: o.id,
       orderDate: o.orderDate,
@@ -100,11 +101,12 @@ export default async function SalesPage() {
       customerName: o.customer.name,
       subtotal: o.subtotal,
       discount: o.discount,
+      deliveryFee: o.deliveryFee,
       totalAmount: o.totalAmount,
       paidAmount: o.paidAmount,
       status: o.status,
       totalCost,
-      profit: o.totalAmount - totalCost,
+      profit: netProductRevenue - totalCost,
       paymentMethod: o.paymentMethod,
       note: o.note,
       items: o.items.map((it) => ({

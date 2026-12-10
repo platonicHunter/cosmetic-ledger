@@ -1,0 +1,193 @@
+import { redirect } from "next/navigation";
+import { getCurrentUser } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import { getTodayYangonISO } from "@/lib/date";
+import { PAYMENT_METHODS } from "@/lib/constants";
+import ReportsClient, {
+  PnLReportData,
+} from "@/components/reports/ReportsClient";
+
+export default async function ReportsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ from?: string; to?: string }>;
+}) {
+  const user = await getCurrentUser();
+  if (!user) redirect("/login");
+
+  const todayISO = getTodayYangonISO();
+  const defaultFrom = `${todayISO.slice(0, 7)}-01`;
+  const params = await searchParams;
+
+  const isIso = (v?: string) => Boolean(v && /^\d{4}-\d{2}-\d{2}$/.test(v));
+  let fromDate = isIso(params.from) ? params.from! : defaultFrom;
+  let toDate = isIso(params.to) ? params.to! : todayISO;
+  if (fromDate > toDate) {
+    [fromDate, toDate] = [toDate, fromDate];
+  }
+
+  const [orders, expenses, writeOffs, customerPayments] = await Promise.all([
+    prisma.order.findMany({
+      where: {
+        userId: user.id,
+        deletedAt: null,
+        orderDate: { gte: fromDate, lte: toDate },
+      },
+      include: {
+        items: {
+          include: {
+            product: { select: { id: true, name: true, unit: true } },
+          },
+        },
+        _count: { select: { payments: { where: { deletedAt: null } } } },
+      },
+    }),
+    prisma.expense.findMany({
+      where: {
+        userId: user.id,
+        deletedAt: null,
+        date: { gte: fromDate, lte: toDate },
+      },
+      orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+    }),
+    prisma.stockAdjustment.findMany({
+      where: {
+        userId: user.id,
+        deletedAt: null,
+        date: { gte: fromDate, lte: toDate },
+        reason: { in: ["DAMAGED", "EXPIRED"] },
+      },
+      include: {
+        product: { select: { name: true, unit: true, defaultCostPrice: true } },
+      },
+    }),
+    prisma.customerPayment.findMany({
+      where: {
+        userId: user.id,
+        deletedAt: null,
+        date: { gte: fromDate, lte: toDate },
+      },
+      select: { amount: true, paymentMethod: true },
+    }),
+  ]);
+
+  let grossProductSales = 0;
+  let totalDiscount = 0;
+  let totalDeliveryFee = 0;
+  let totalBilled = 0;
+  let totalCollectedOnOrders = 0;
+  let totalUnpaidDue = 0;
+  let totalCogs = 0;
+
+  const productPerfMap = new Map<
+    string,
+    {
+      productId: string;
+      name: string;
+      unit: string;
+      qtySold: number;
+      revenue: number;
+      profit: number;
+    }
+  >();
+
+  for (const o of orders) {
+    grossProductSales += o.subtotal;
+    totalDiscount += o.discount;
+    totalDeliveryFee += o.deliveryFee;
+    totalBilled += o.totalAmount;
+    totalCollectedOnOrders += o.paidAmount;
+    totalUnpaidDue += Math.max(0, o.totalAmount - o.paidAmount);
+
+    for (const it of o.items) {
+      const itemCost = it.unitCost * it.quantity;
+      totalCogs += itemCost;
+
+      const existing = productPerfMap.get(it.productId) ?? {
+        productId: it.productId,
+        name: it.product.name,
+        unit: it.product.unit || "pcs",
+        qtySold: 0,
+        revenue: 0,
+        profit: 0,
+      };
+      existing.qtySold += it.quantity;
+      existing.revenue += it.total;
+      existing.profit += it.total - itemCost;
+      productPerfMap.set(it.productId, existing);
+    }
+  }
+
+  const netProductRevenue = Math.max(0, grossProductSales - totalDiscount);
+  const grossProfit = netProductRevenue - totalCogs;
+  const grossMarginPct =
+    netProductRevenue > 0
+      ? Math.round((grossProfit / netProductRevenue) * 1000) / 10
+      : 0;
+
+  const totalExpenses = expenses.reduce((s, e) => s + e.amount, 0);
+  const totalWriteOffLoss = writeOffs.reduce(
+    (s, adj) => s + Math.abs(adj.quantity) * adj.product.defaultCostPrice,
+    0,
+  );
+  const netProfit = grossProfit - totalExpenses - totalWriteOffLoss;
+
+  // Channel collections in this date range
+  const channelMap = new Map<string, number>();
+  for (const p of customerPayments) {
+    channelMap.set(
+      p.paymentMethod,
+      (channelMap.get(p.paymentMethod) ?? 0) + p.amount,
+    );
+  }
+  for (const o of orders) {
+    if (o._count.payments === 0 && o.paidAmount > 0 && o.paymentMethod) {
+      channelMap.set(
+        o.paymentMethod,
+        (channelMap.get(o.paymentMethod) ?? 0) + o.paidAmount,
+      );
+    }
+  }
+
+  const channels = PAYMENT_METHODS.map((pm) => ({
+    method: pm.value,
+    label: pm.shortLabel,
+    badgeClass: pm.badgeClass,
+    amount: channelMap.get(pm.value) ?? 0,
+  }));
+
+  const topProducts = [...productPerfMap.values()]
+    .sort((a, b) => b.revenue - a.revenue)
+    .slice(0, 10);
+
+  const reportData: PnLReportData = {
+    fromDate,
+    toDate,
+    todayISO,
+    orderCount: orders.length,
+    grossProductSales,
+    totalDiscount,
+    netProductRevenue,
+    totalDeliveryFee,
+    totalBilled,
+    totalCollectedOnOrders,
+    totalUnpaidDue,
+    totalCogs,
+    grossProfit,
+    grossMarginPct,
+    totalExpenses,
+    totalWriteOffLoss,
+    netProfit,
+    channels,
+    topProducts,
+    expenseItems: expenses.slice(0, 15).map((e) => ({
+      id: e.id,
+      date: e.date,
+      title: e.title,
+      amount: e.amount,
+      paymentMethod: e.paymentMethod,
+    })),
+  };
+
+  return <ReportsClient report={reportData} />;
+}
