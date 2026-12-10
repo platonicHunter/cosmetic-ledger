@@ -1,6 +1,6 @@
 "use server";
 
-import * as XLSX from "xlsx";
+import ExcelJS from "exceljs";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { getTodayYangonISO } from "@/lib/date";
@@ -9,6 +9,207 @@ async function requireUser() {
   const user = await getCurrentUser();
   if (!user) throw new Error("Authentication required");
   return user;
+}
+
+type ColumnDef = {
+  header: string;
+  key: string;
+  width: number;
+  numFmt?: string;
+  align?: "left" | "right" | "center";
+  wrap?: boolean;
+};
+
+function buildStyledSheet(
+  wb: ExcelJS.Workbook,
+  sheetName: string,
+  title: string,
+  subtitle: string,
+  columns: ColumnDef[],
+  rows: Record<string, string | number>[],
+  options?: {
+    sumKeys?: string[];
+    highlightRow?: (
+      rowValues: Record<string, string | number>,
+      row: ExcelJS.Row
+    ) => void;
+  }
+) {
+  const ws = wb.addWorksheet(sheetName, {
+    views: [{ state: "frozen", ySplit: 4 }],
+    pageSetup: {
+      fitToPage: true,
+      fitToWidth: 1,
+      fitToHeight: 0,
+      orientation: "portrait",
+    },
+  });
+
+  const colCount = columns.length;
+  const lastColLetter = ws.getColumn(colCount).letter;
+
+  // Row 1: Title Banner
+  ws.mergeCells(`A1:${lastColLetter}1`);
+  const titleCell = ws.getCell("A1");
+  titleCell.value = title;
+  titleCell.font = {
+    name: "Myanmar Text",
+    size: 14,
+    bold: true,
+    color: { argb: "FFFFFFFF" },
+  };
+  titleCell.fill = {
+    type: "pattern",
+    pattern: "solid",
+    fgColor: { argb: "FF881337" }, // Deep Rose
+  };
+  titleCell.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
+  ws.getRow(1).height = 32;
+
+  // Row 2: Subtitle / Period Banner
+  ws.mergeCells(`A2:${lastColLetter}2`);
+  const subCell = ws.getCell("A2");
+  subCell.value = subtitle;
+  subCell.font = {
+    name: "Myanmar Text",
+    size: 10,
+    color: { argb: "FFE2E8F0" },
+  };
+  subCell.fill = {
+    type: "pattern",
+    pattern: "solid",
+    fgColor: { argb: "FF1E293B" }, // Slate 800
+  };
+  subCell.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
+  ws.getRow(2).height = 24;
+
+  // Row 3: Spacer
+  ws.getRow(3).height = 8;
+
+  // Set column widths
+  columns.forEach((col, idx) => {
+    ws.getColumn(idx + 1).width = col.width;
+  });
+
+  // Row 4: Table Headers
+  const headerRow = ws.getRow(4);
+  headerRow.height = 30;
+  columns.forEach((col, idx) => {
+    const cell = headerRow.getCell(idx + 1);
+    cell.value = col.header;
+    cell.font = {
+      name: "Myanmar Text",
+      size: 11,
+      bold: true,
+      color: { argb: "FFFFFFFF" },
+    };
+    cell.fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: "FF0F172A" }, // Slate 900
+    };
+    cell.alignment = {
+      vertical: "middle",
+      horizontal: col.align ?? (col.numFmt ? "right" : "left"),
+      wrapText: true,
+    };
+    cell.border = {
+      top: { style: "thin", color: { argb: "FF334155" } },
+      bottom: { style: "medium", color: { argb: "FFE11D48" } },
+      left: { style: "thin", color: { argb: "FF334155" } },
+      right: { style: "thin", color: { argb: "FF334155" } },
+    };
+  });
+
+  // Data Rows (starting Row 5)
+  const startRow = 5;
+  rows.forEach((data, rIdx) => {
+    const row = ws.getRow(startRow + rIdx);
+    const hasLongText = columns.some(
+      (c) => c.wrap && String(data[c.key] ?? "").length > 26
+    );
+    row.height = hasLongText ? 38 : 26;
+
+    const isEven = rIdx % 2 === 1;
+    columns.forEach((col, cIdx) => {
+      const cell = row.getCell(cIdx + 1);
+      const val = data[col.key] ?? "";
+      cell.value = val;
+      cell.font = {
+        name: "Myanmar Text",
+        size: 11,
+        color: { argb: "FF0F172A" },
+      };
+      if (col.numFmt && typeof val === "number") {
+        cell.numFmt = col.numFmt;
+      }
+      cell.alignment = {
+        vertical: "middle",
+        horizontal: col.align ?? (col.numFmt ? "right" : "left"),
+        wrapText: Boolean(col.wrap),
+      };
+      cell.fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: isEven ? "FFF8FAFC" : "FFFFFFFF" },
+      };
+      cell.border = {
+        top: { style: "thin", color: { argb: "FFE2E8F0" } },
+        bottom: { style: "thin", color: { argb: "FFE2E8F0" } },
+        left: { style: "thin", color: { argb: "FFE2E8F0" } },
+        right: { style: "thin", color: { argb: "FFE2E8F0" } },
+      };
+    });
+
+    if (options?.highlightRow) {
+      options.highlightRow(data, row);
+    }
+  });
+
+  // Optional TOTAL row with Excel =SUM() formulas
+  if (rows.length > 0 && options?.sumKeys && options.sumKeys.length > 0) {
+    const endRow = startRow + rows.length - 1;
+    const totalRow = ws.getRow(endRow + 1);
+    totalRow.height = 28;
+
+    columns.forEach((col, cIdx) => {
+      const cell = totalRow.getCell(cIdx + 1);
+      const colLetter = ws.getColumn(cIdx + 1).letter;
+
+      if (cIdx === 0) {
+        cell.value = "TOTAL";
+      } else if (options.sumKeys?.includes(col.key)) {
+        cell.value = { formula: `SUM(${colLetter}${startRow}:${colLetter}${endRow})` };
+        cell.numFmt = col.numFmt ?? "#,##0";
+      } else {
+        cell.value = "";
+      }
+
+      cell.font = {
+        name: "Myanmar Text",
+        size: 11,
+        bold: true,
+        color: { argb: "FF0F172A" },
+      };
+      cell.fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: "FFF1F5F9" },
+      };
+      cell.alignment = {
+        vertical: "middle",
+        horizontal: col.align ?? (col.numFmt ? "right" : "left"),
+      };
+      cell.border = {
+        top: { style: "medium", color: { argb: "FF64748B" } },
+        bottom: { style: "double", color: { argb: "FF0F172A" } },
+        left: { style: "thin", color: { argb: "FFCBD5E1" } },
+        right: { style: "thin", color: { argb: "FFCBD5E1" } },
+      };
+    });
+  }
+
+  return ws;
 }
 
 export async function exportAccountingExcelAction(input: {
@@ -22,6 +223,7 @@ export async function exportAccountingExcelAction(input: {
       ? input.month
       : todayISO.slice(0, 7);
   const isMonth = input.mode === "MONTH";
+  const periodLabel = isMonth ? `Month: ${targetMonth}` : "All-Time Records";
 
   const [
     orders,
@@ -121,7 +323,6 @@ export async function exportAccountingExcelAction(input: {
     }),
   ]);
 
-  // Period-filtered movements
   const periodStockIns = isMonth
     ? allStockIns.filter((s) => s.date.startsWith(targetMonth))
     : allStockIns;
@@ -135,7 +336,7 @@ export async function exportAccountingExcelAction(input: {
     ? supplierPayments.filter((p) => p.date.startsWith(targetMonth))
     : supplierPayments;
 
-  // All-time stock map for Inventory valuation
+  // All-time Stock Calculation
   const inQtyMap = new Map<string, number>();
   for (const si of allStockIns) {
     inQtyMap.set(si.productId, (inQtyMap.get(si.productId) ?? 0) + si.quantity);
@@ -151,7 +352,7 @@ export async function exportAccountingExcelAction(input: {
     allOrderItems.map((o) => [o.productId, o._sum.quantity ?? 0])
   );
 
-  // Sheet 3: Inventory rows
+  // 1. Inventory Rows (Mobile-first column priority: Name, Stock, Sell, Cost, Value)
   const inventoryRows = products.map((p) => {
     const currentStock =
       (inQtyMap.get(p.id) ?? 0) +
@@ -159,24 +360,23 @@ export async function exportAccountingExcelAction(input: {
       (soldQtyMap.get(p.id) ?? 0);
     const valuation = Math.max(0, currentStock) * p.defaultCostPrice;
     return {
-      "Product Name": p.name,
-      Category: p.category?.name ?? "Uncategorized",
-      Unit: p.unit || "pcs",
-      "Cost Price (MMK)": p.defaultCostPrice,
-      "Sell Price (MMK)": p.defaultSellPrice,
-      "Unit Margin (MMK)": p.defaultSellPrice - p.defaultCostPrice,
-      "Current Stock": currentStock,
-      "Low Alert Min": p.minStock,
-      "Stock Valuation (MMK)": valuation,
-      Status: p.isArchived ? "Archived" : "Active",
+      name: p.name,
+      stock: currentStock,
+      unit: p.unit || "pcs",
+      sellPrice: p.defaultSellPrice,
+      costPrice: p.defaultCostPrice,
+      valuation,
+      category: p.category?.name ?? "Uncategorized",
+      minStock: p.minStock,
+      status: p.isArchived ? "Archived" : "Active",
     };
   });
 
   const totalInventoryValuation = inventoryRows
-    .filter((r) => r.Status === "Active")
-    .reduce((s, r) => s + r["Stock Valuation (MMK)"], 0);
+    .filter((r) => r.status === "Active")
+    .reduce((s, r) => s + r.valuation, 0);
 
-  // Sheet 2: Sales Ledger rows
+  // 2. Sales Ledger Rows (Mobile-first: Date, Customer, Total, Paid, Due, Profit)
   let totalSalesRevenue = 0;
   let totalCollectedSales = 0;
   let totalUnpaidSales = 0;
@@ -188,7 +388,7 @@ export async function exportAccountingExcelAction(input: {
     const grossProfit = o.totalAmount - cogs;
     const due = Math.max(0, o.totalAmount - o.paidAmount);
     const itemSummary = o.items
-      .map((it) => `${it.product.name} x${it.quantity}`)
+      .map((it) => `${it.product.name} ×${it.quantity}`)
       .join(", ");
 
     totalSalesRevenue += o.totalAmount;
@@ -198,52 +398,51 @@ export async function exportAccountingExcelAction(input: {
     totalGrossProfit += grossProfit;
 
     return {
-      Date: o.orderDate,
-      "Voucher No": `#${o.id.slice(-6).toUpperCase()}`,
-      Customer: o.customer.name,
-      "Sold Items": itemSummary,
-      "Subtotal (MMK)": o.subtotal,
-      "Discount (MMK)": o.discount,
-      "Delivery Fee (MMK)": o.deliveryFee,
-      "Total Amount (MMK)": o.totalAmount,
-      "Paid Amount (MMK)": o.paidAmount,
-      "Balance Due (MMK)": due,
-      Status: o.status,
-      "Payment Method": o.paymentMethod ?? "-",
-      "COGS (MMK)": cogs,
-      "Gross Profit (MMK)": grossProfit,
-      Note: o.note ?? "",
+      date: o.orderDate,
+      voucher: `#${o.id.slice(-6).toUpperCase()}`,
+      customer: o.customer.name,
+      total: o.totalAmount,
+      paid: o.paidAmount,
+      due,
+      profit: grossProfit,
+      status: o.status,
+      method: o.paymentMethod ?? "-",
+      items: itemSummary,
+      subtotal: o.subtotal,
+      discount: o.discount,
+      delivery: o.deliveryFee,
+      cogs,
+      note: o.note ?? "",
     };
   });
 
-  // Sheet 4: Stock Movements rows
+  // 3. Stock Movements Rows
   const movementRows = [
     ...periodStockIns.map((si) => ({
-      Date: si.date,
-      Type: "STOCK_IN",
-      Product: si.product.name,
-      Unit: si.product.unit || "pcs",
-      Quantity: si.quantity,
-      "Unit Cost (MMK)": si.unitCost,
-      "Total Value (MMK)": si.totalCost,
-      Supplier: si.supplier.name,
-      Note: si.note ?? "",
+      date: si.date,
+      type: "STOCK_IN",
+      product: si.product.name,
+      qty: si.quantity,
+      unit: si.product.unit || "pcs",
+      unitCost: si.unitCost,
+      totalValue: si.totalCost,
+      supplier: si.supplier.name,
+      note: si.note ?? "",
     })),
     ...periodAdjustments.map((adj) => ({
-      Date: adj.date,
-      Type: adj.reason,
-      Product: adj.product.name,
-      Unit: adj.product.unit || "pcs",
-      Quantity: adj.quantity,
-      "Unit Cost (MMK)": adj.product.defaultCostPrice,
-      "Total Value (MMK)":
-        Math.abs(adj.quantity) * adj.product.defaultCostPrice,
-      Supplier: "-",
-      Note: adj.note ?? "",
+      date: adj.date,
+      type: adj.reason,
+      product: adj.product.name,
+      qty: adj.quantity,
+      unit: adj.product.unit || "pcs",
+      unitCost: adj.product.defaultCostPrice,
+      totalValue: Math.abs(adj.quantity) * adj.product.defaultCostPrice,
+      supplier: "-",
+      note: adj.note ?? "",
     })),
-  ].sort((a, b) => a.Date.localeCompare(b.Date));
+  ].sort((a, b) => a.date.localeCompare(b.date));
 
-  // Sheet 5: Customers & Suppliers Ledger (All-time Balances)
+  // 4. Customers & Suppliers Ledger (Mobile-first: Type, Name, Remaining Due)
   const customerRows = customers.map((c) => {
     const custOrders = allOrdersForCust.filter((o) => o.customerId === c.id);
     const billed = custOrders.reduce((s, o) => s + o.totalAmount, 0);
@@ -257,15 +456,15 @@ export async function exportAccountingExcelAction(input: {
     const due = Math.max(0, c.openingBalance + billed - totalPaid);
 
     return {
-      Type: "Customer (ရရန်)",
-      Name: c.name,
-      Phone: c.phone ?? "",
-      "Opening Balance (MMK)": c.openingBalance,
-      "Total Billed / Purchased (MMK)": billed,
-      "Total Paid (MMK)": totalPaid,
-      "Remaining Due (MMK)": due,
-      Status: c.isArchived ? "Archived" : "Active",
-      Note: c.note ?? "",
+      type: "Customer (ရရန်)",
+      name: c.name,
+      due,
+      opening: c.openingBalance,
+      billed,
+      paid: totalPaid,
+      phone: c.phone ?? "",
+      status: c.isArchived ? "Archived" : "Active",
+      note: c.note ?? "",
     };
   });
 
@@ -279,73 +478,72 @@ export async function exportAccountingExcelAction(input: {
     const due = Math.max(0, sup.openingBalance + purchased - paid);
 
     return {
-      Type: "Supplier (ပေးရန်)",
-      Name: sup.name,
-      Phone: sup.phone ?? "",
-      "Opening Balance (MMK)": sup.openingBalance,
-      "Total Billed / Purchased (MMK)": purchased,
-      "Total Paid (MMK)": paid,
-      "Remaining Due (MMK)": due,
-      Status: sup.isArchived ? "Archived" : "Active",
-      Note: sup.note ?? "",
+      type: "Supplier (ပေးရန်)",
+      name: sup.name,
+      due,
+      opening: sup.openingBalance,
+      billed: purchased,
+      paid,
+      phone: sup.phone ?? "",
+      status: sup.isArchived ? "Archived" : "Active",
+      note: sup.note ?? "",
     };
   });
 
   const partyLedgerRows = [...customerRows, ...supplierRows];
   const totalCustomerReceivable = customerRows
-    .filter((r) => r.Status === "Active")
-    .reduce((s, r) => s + r["Remaining Due (MMK)"], 0);
+    .filter((r) => r.status === "Active")
+    .reduce((s, r) => s + r.due, 0);
   const totalSupplierPayable = supplierRows
-    .filter((r) => r.Status === "Active")
-    .reduce((s, r) => s + r["Remaining Due (MMK)"], 0);
+    .filter((r) => r.status === "Active")
+    .reduce((s, r) => s + r.due, 0);
 
-  // Sheet 6: Expenses & Cashbook rows
+  // 5. Expenses & Cashbook Rows
   const expenseAndCashRows = [
     ...expenses.map((ex) => ({
-      Date: ex.date,
-      Category: "Shop Expense",
-      Description: ex.title,
-      "From Account": ex.paymentMethod,
-      "To Account": "-",
-      "Amount (MMK)": -ex.amount,
-      Note: ex.note ?? "",
+      date: ex.date,
+      category: "Shop Expense",
+      description: ex.title,
+      amount: -ex.amount,
+      from: ex.paymentMethod,
+      to: "-",
+      note: ex.note ?? "",
     })),
     ...periodCustPayments.map((cp) => ({
-      Date: cp.date,
-      Category: "Customer Payment In",
-      Description: `Received from ${cp.customer.name}`,
-      "From Account": "-",
-      "To Account": cp.paymentMethod,
-      "Amount (MMK)": cp.amount,
-      Note: cp.note ?? "",
+      date: cp.date,
+      category: "Customer In",
+      description: `Received from ${cp.customer.name}`,
+      amount: cp.amount,
+      from: "-",
+      to: cp.paymentMethod,
+      note: cp.note ?? "",
     })),
     ...periodSupPayments.map((sp) => ({
-      Date: sp.date,
-      Category: "Supplier Payment Out",
-      Description: `Paid to ${sp.supplier.name}`,
-      "From Account": sp.paymentMethod,
-      "To Account": "-",
-      "Amount (MMK)": -sp.amount,
-      Note: sp.note ?? "",
+      date: sp.date,
+      category: "Supplier Out",
+      description: `Paid to ${sp.supplier.name}`,
+      amount: -sp.amount,
+      from: sp.paymentMethod,
+      to: "-",
+      note: sp.note ?? "",
     })),
     ...cashbookEntries.map((cb) => ({
-      Date: cb.date,
-      Category: cb.type,
-      Description:
+      date: cb.date,
+      category: cb.type,
+      description:
         cb.type === "CAPITAL_IN"
           ? "Owner Capital In"
           : cb.type === "OWNER_DRAWING"
           ? "Owner Drawing"
           : "Wallet Transfer",
-      "From Account": cb.fromMethod ?? "-",
-      "To Account": cb.toMethod ?? "-",
-      "Amount (MMK)":
-        cb.type === "OWNER_DRAWING" ? -cb.amount : cb.amount,
-      Note: cb.note ?? "",
+      amount: cb.type === "OWNER_DRAWING" ? -cb.amount : cb.amount,
+      from: cb.fromMethod ?? "-",
+      to: cb.toMethod ?? "-",
+      note: cb.note ?? "",
     })),
-  ].sort((a, b) => a.Date.localeCompare(b.Date));
+  ].sort((a, b) => a.date.localeCompare(b.date));
 
-  // Period Expense & Write-off totals for Summary Sheet
+  // Summary Totals
   const totalPeriodExpenses = expenses.reduce((s, e) => s + e.amount, 0);
   const totalWriteOffLoss = periodAdjustments
     .filter((a) => a.reason === "DAMAGED" || a.reason === "EXPIRED")
@@ -355,179 +553,250 @@ export async function exportAccountingExcelAction(input: {
     );
   const netProfit = totalGrossProfit - totalPeriodExpenses - totalWriteOffLoss;
 
-  // Sheet 1: Accounting Summary (လချုပ်စာရင်း)
-  const summaryRows = [
+  const summaryRows: Record<string, string | number>[] = [
     {
-      Section: "REPORT INFO",
-      "Metric (စာရင်းခေါင်းစဉ်)": "Shop Name",
-      "Amount / Value": user.name,
+      section: "PROFIT & LOSS",
+      metric: "Total Sales Revenue (စုစုပေါင်း ရောင်းရငွေ)",
+      amount: totalSalesRevenue,
     },
     {
-      Section: "REPORT INFO",
-      "Metric (စာရင်းခေါင်းစဉ်)": "Report Period (စာရင်းကာလ)",
-      "Amount / Value": isMonth ? targetMonth : "All-Time Records",
+      section: "PROFIT & LOSS",
+      metric: "Paid / Collected Sales (လက်ငင်းရငွေ)",
+      amount: totalCollectedSales,
     },
     {
-      Section: "REPORT INFO",
-      "Metric (စာရင်းခေါင်းစဉ်)": "Exported Date",
-      "Amount / Value": todayISO,
+      section: "PROFIT & LOSS",
+      metric: "Unpaid / Credit Sales (အကြွေးရောင်းငွေ)",
+      amount: totalUnpaidSales,
     },
     {
-      Section: "PROFIT & LOSS",
-      "Metric (စာရင်းခေါင်းစဉ်)": "Total Sales Revenue (စုစုပေါင်း ရောင်းရငွေ)",
-      "Amount / Value": totalSalesRevenue,
+      section: "PROFIT & LOSS",
+      metric: "Cost of Goods Sold - COGS (ရောင်းကုန်အရင်း)",
+      amount: -totalCogs,
     },
     {
-      Section: "PROFIT & LOSS",
-      "Metric (စာရင်းခေါင်းစဉ်)": "Paid / Collected Sales (လက်ငင်းရငွေ)",
-      "Amount / Value": totalCollectedSales,
+      section: "PROFIT & LOSS",
+      metric: "Gross Profit (အကြမ်းဖျင်းအမြတ်)",
+      amount: totalGrossProfit,
     },
     {
-      Section: "PROFIT & LOSS",
-      "Metric (စာရင်းခေါင်းစဉ်)": "Unpaid / Credit Sales (အကြွေးရောင်းငွေ)",
-      "Amount / Value": totalUnpaidSales,
+      section: "PROFIT & LOSS",
+      metric: "Operating Expenses (ဆိုင်အသုံးစရိတ်)",
+      amount: -totalPeriodExpenses,
     },
     {
-      Section: "PROFIT & LOSS",
-      "Metric (စာရင်းခေါင်းစဉ်)": "Cost of Goods Sold - COGS (ရောင်းကုန်အရင်းတန်ဖိုး)",
-      "Amount / Value": -totalCogs,
+      section: "PROFIT & LOSS",
+      metric: "Damaged / Expired Loss (ပျက်စီး/ရက်လွန်အရှုံး)",
+      amount: -totalWriteOffLoss,
     },
     {
-      Section: "PROFIT & LOSS",
-      "Metric (စာရင်းခေါင်းစဉ်)": "Gross Profit (အကြမ်းဖျင်းအမြတ်)",
-      "Amount / Value": totalGrossProfit,
+      section: "NET RESULT",
+      metric: "NET PROFIT (အသားတင်အမြတ်)",
+      amount: netProfit,
     },
     {
-      Section: "PROFIT & LOSS",
-      "Metric (စာရင်းခေါင်းစဉ်)": "Operating Expenses (ဆိုင်အသုံးစရိတ်)",
-      "Amount / Value": -totalPeriodExpenses,
+      section: "BALANCES",
+      metric: "Current Stock Valuation (လက်ရှိ Stock တန်ဖိုး)",
+      amount: totalInventoryValuation,
     },
     {
-      Section: "PROFIT & LOSS",
-      "Metric (စာရင်းခေါင်းစဉ်)": "Damaged / Expired Loss (ပျက်စီး/ရက်လွန် အရှုံး)",
-      "Amount / Value": -totalWriteOffLoss,
+      section: "BALANCES",
+      metric: "Customer Receivable Due (ရရန်ကျန်ငွေ)",
+      amount: totalCustomerReceivable,
     },
     {
-      Section: "PROFIT & LOSS",
-      "Metric (စာရင်းခေါင်းစဉ်)": "NET PROFIT (အသားတင်အမြတ်)",
-      "Amount / Value": netProfit,
-    },
-    {
-      Section: "CURRENT BALANCES",
-      "Metric (စာရင်းခေါင်းစဉ်)": "Current Stock Valuation (လက်ရှိ Stock တန်ဖိုး)",
-      "Amount / Value": totalInventoryValuation,
-    },
-    {
-      Section: "CURRENT BALANCES",
-      "Metric (စာရင်းခေါင်းစဉ်)": "Customer Receivable Due (ဖောက်သည် ရရန်ကျန်ငွေ)",
-      "Amount / Value": totalCustomerReceivable,
-    },
-    {
-      Section: "CURRENT BALANCES",
-      "Metric (စာရင်းခေါင်းစဉ်)": "Supplier Payable Due (ကုန်သည် ပေးရန်ကျန်ငွေ)",
-      "Amount / Value": totalSupplierPayable,
+      section: "BALANCES",
+      metric: "Supplier Payable Due (ပေးရန်ကျန်ငွေ)",
+      amount: totalSupplierPayable,
     },
   ];
 
-  // Build Workbook
-  const wb = XLSX.utils.book_new();
+  // Create Styled Workbook
+  const wb = new ExcelJS.Workbook();
+  wb.creator = user.name;
+  wb.created = new Date();
 
-  const wsSummary = XLSX.utils.json_to_sheet(summaryRows);
-  wsSummary["!cols"] = [{ wch: 20 }, { wch: 46 }, { wch: 22 }];
-  XLSX.utils.book_append_sheet(wb, wsSummary, "Summary");
-
-  const wsSales = XLSX.utils.json_to_sheet(
-    salesRows.length > 0 ? salesRows : [{ Info: "No sales records for this period" }]
+  // Sheet 1: Summary
+  buildStyledSheet(
+    wb,
+    "Summary",
+    `${user.name} — လချုပ်စာရင်း (Closing Report)`,
+    `${periodLabel}  •  Exported on ${todayISO}`,
+    [
+      { header: "Section", key: "section", width: 15 },
+      { header: "စာရင်းခေါင်းစဉ် (Metric)", key: "metric", width: 34, wrap: true },
+      { header: "ပမာဏ (MMK)", key: "amount", width: 18, numFmt: "#,##0" },
+    ],
+    summaryRows,
+    {
+      highlightRow: (data, row) => {
+        if (data.section === "NET RESULT") {
+          const isPositive = Number(data.amount) >= 0;
+          row.eachCell((cell) => {
+            cell.font = {
+              name: "Myanmar Text",
+              size: 12,
+              bold: true,
+              color: { argb: isPositive ? "FF065F46" : "FF9F1239" },
+            };
+            cell.fill = {
+              type: "pattern",
+              pattern: "solid",
+              fgColor: { argb: isPositive ? "FFD1FAE5" : "FFFFE4E6" },
+            };
+          });
+        }
+      },
+    }
   );
-  wsSales["!cols"] = [
-    { wch: 12 },
-    { wch: 12 },
-    { wch: 22 },
-    { wch: 36 },
-    { wch: 15 },
-    { wch: 14 },
-    { wch: 16 },
-    { wch: 16 },
-    { wch: 16 },
-    { wch: 16 },
-    { wch: 10 },
-    { wch: 14 },
-    { wch: 15 },
-    { wch: 16 },
-    { wch: 24 },
-  ];
-  XLSX.utils.book_append_sheet(wb, wsSales, "Sales Ledger");
 
-  const wsInventory = XLSX.utils.json_to_sheet(
-    inventoryRows.length > 0 ? inventoryRows : [{ Info: "No products recorded" }]
+  // Sheet 2: Sales Ledger
+  buildStyledSheet(
+    wb,
+    "Sales Ledger",
+    `${user.name} — Sales & Profit Ledger`,
+    `${periodLabel}  •  ${salesRows.length} Orders`,
+    [
+      { header: "Date", key: "date", width: 12 },
+      { header: "Customer", key: "customer", width: 18, wrap: true },
+      { header: "Total (MMK)", key: "total", width: 15, numFmt: "#,##0" },
+      { header: "Paid (MMK)", key: "paid", width: 15, numFmt: "#,##0" },
+      { header: "Due (MMK)", key: "due", width: 15, numFmt: "#,##0" },
+      { header: "Profit (MMK)", key: "profit", width: 15, numFmt: "#,##0" },
+      { header: "Status", key: "status", width: 10, align: "center" },
+      { header: "Method", key: "method", width: 10, align: "center" },
+      { header: "Voucher", key: "voucher", width: 11, align: "center" },
+      { header: "Sold Items", key: "items", width: 28, wrap: true },
+      { header: "COGS (MMK)", key: "cogs", width: 14, numFmt: "#,##0" },
+      { header: "Discount", key: "discount", width: 12, numFmt: "#,##0" },
+      { header: "Note", key: "note", width: 20, wrap: true },
+    ],
+    salesRows,
+    {
+      sumKeys: ["total", "paid", "due", "profit", "cogs", "discount"],
+      highlightRow: (data, row) => {
+        if (Number(data.due) > 0) {
+          const dueCell = row.getCell(5);
+          dueCell.font = {
+            name: "Myanmar Text",
+            size: 11,
+            bold: true,
+            color: { argb: "FFB45309" },
+          };
+        }
+      },
+    }
   );
-  wsInventory["!cols"] = [
-    { wch: 28 },
-    { wch: 18 },
-    { wch: 10 },
-    { wch: 16 },
-    { wch: 16 },
-    { wch: 16 },
-    { wch: 14 },
-    { wch: 14 },
-    { wch: 20 },
-    { wch: 12 },
-  ];
-  XLSX.utils.book_append_sheet(wb, wsInventory, "Inventory");
 
-  const wsMovements = XLSX.utils.json_to_sheet(
-    movementRows.length > 0
-      ? movementRows
-      : [{ Info: "No stock movements for this period" }]
+  // Sheet 3: Inventory
+  buildStyledSheet(
+    wb,
+    "Inventory",
+    `${user.name} — Product Inventory & Valuation`,
+    `As of ${todayISO}  •  ${inventoryRows.length} Products`,
+    [
+      { header: "Product Name", key: "name", width: 24, wrap: true },
+      { header: "Stock", key: "stock", width: 10, numFmt: "#,##0" },
+      { header: "Unit", key: "unit", width: 9, align: "center" },
+      { header: "Sell Price", key: "sellPrice", width: 14, numFmt: "#,##0" },
+      { header: "Cost Price", key: "costPrice", width: 14, numFmt: "#,##0" },
+      { header: "Stock Value", key: "valuation", width: 16, numFmt: "#,##0" },
+      { header: "Category", key: "category", width: 16, wrap: true },
+      { header: "Status", key: "status", width: 11, align: "center" },
+    ],
+    inventoryRows,
+    {
+      sumKeys: ["stock", "valuation"],
+      highlightRow: (data, row) => {
+        if (
+          data.status === "Active" &&
+          Number(data.stock) <= Number(data.minStock)
+        ) {
+          row.getCell(2).font = {
+            name: "Myanmar Text",
+            size: 11,
+            bold: true,
+            color: { argb: "FFBE123C" },
+          };
+        }
+      },
+    }
   );
-  wsMovements["!cols"] = [
-    { wch: 12 },
-    { wch: 16 },
-    { wch: 26 },
-    { wch: 10 },
-    { wch: 12 },
-    { wch: 16 },
-    { wch: 18 },
-    { wch: 20 },
-    { wch: 26 },
-  ];
-  XLSX.utils.book_append_sheet(wb, wsMovements, "Stock Movements");
 
-  const wsParties = XLSX.utils.json_to_sheet(
-    partyLedgerRows.length > 0
-      ? partyLedgerRows
-      : [{ Info: "No customer or supplier records" }]
+  // Sheet 4: Stock Movements
+  buildStyledSheet(
+    wb,
+    "Stock Movements",
+    `${user.name} — Stock-In & Adjustments`,
+    `${periodLabel}  •  ${movementRows.length} Entries`,
+    [
+      { header: "Date", key: "date", width: 12 },
+      { header: "Product", key: "product", width: 22, wrap: true },
+      { header: "Type", key: "type", width: 15 },
+      { header: "Qty", key: "qty", width: 10, numFmt: "#,##0" },
+      { header: "Unit", key: "unit", width: 9, align: "center" },
+      { header: "Unit Cost", key: "unitCost", width: 14, numFmt: "#,##0" },
+      { header: "Total Value", key: "totalValue", width: 16, numFmt: "#,##0" },
+      { header: "Supplier", key: "supplier", width: 18, wrap: true },
+      { header: "Note", key: "note", width: 20, wrap: true },
+    ],
+    movementRows,
+    { sumKeys: ["totalValue"] }
   );
-  wsParties["!cols"] = [
-    { wch: 18 },
-    { wch: 24 },
-    { wch: 16 },
-    { wch: 18 },
-    { wch: 22 },
-    { wch: 18 },
-    { wch: 18 },
-    { wch: 12 },
-    { wch: 24 },
-  ];
-  XLSX.utils.book_append_sheet(wb, wsParties, "Customers & Suppliers");
 
-  const wsCash = XLSX.utils.json_to_sheet(
-    expenseAndCashRows.length > 0
-      ? expenseAndCashRows
-      : [{ Info: "No expenses or cash movements for this period" }]
+  // Sheet 5: Customers & Suppliers
+  buildStyledSheet(
+    wb,
+    "Customers & Suppliers",
+    `${user.name} — Receivable & Payable Balances`,
+    `As of ${todayISO}`,
+    [
+      { header: "Name", key: "name", width: 20, wrap: true },
+      { header: "Remaining Due", key: "due", width: 16, numFmt: "#,##0" },
+      { header: "Type", key: "type", width: 17 },
+      { header: "Total Billed", key: "billed", width: 16, numFmt: "#,##0" },
+      { header: "Total Paid", key: "paid", width: 16, numFmt: "#,##0" },
+      { header: "Opening Bal", key: "opening", width: 15, numFmt: "#,##0" },
+      { header: "Phone", key: "phone", width: 14 },
+      { header: "Status", key: "status", width: 10, align: "center" },
+    ],
+    partyLedgerRows,
+    {
+      sumKeys: ["due", "billed", "paid"],
+      highlightRow: (data, row) => {
+        if (Number(data.due) > 0) {
+          row.getCell(2).font = {
+            name: "Myanmar Text",
+            size: 11,
+            bold: true,
+            color: { argb: "FFB45309" },
+          };
+        }
+      },
+    }
   );
-  wsCash["!cols"] = [
-    { wch: 12 },
-    { wch: 22 },
-    { wch: 30 },
-    { wch: 15 },
-    { wch: 15 },
-    { wch: 16 },
-    { wch: 26 },
-  ];
-  XLSX.utils.book_append_sheet(wb, wsCash, "Expenses & Cashbook");
 
-  const base64 = XLSX.write(wb, { type: "base64", bookType: "xlsx" });
+  // Sheet 6: Expenses & Cashbook
+  buildStyledSheet(
+    wb,
+    "Expenses & Cashbook",
+    `${user.name} — Expenses & Wallet Cashbook`,
+    `${periodLabel}  •  ${expenseAndCashRows.length} Movements`,
+    [
+      { header: "Date", key: "date", width: 12 },
+      { header: "Description", key: "description", width: 24, wrap: true },
+      { header: "Amount (MMK)", key: "amount", width: 16, numFmt: "#,##0" },
+      { header: "Category", key: "category", width: 15 },
+      { header: "From", key: "from", width: 11, align: "center" },
+      { header: "To", key: "to", width: 11, align: "center" },
+      { header: "Note", key: "note", width: 22, wrap: true },
+    ],
+    expenseAndCashRows,
+    { sumKeys: ["amount"] }
+  );
+
+  const rawBuffer = await wb.xlsx.writeBuffer();
+  const base64 = Buffer.from(new Uint8Array(rawBuffer)).toString("base64");
   const safeShopName = user.name.replace(/[^a-zA-Z0-9_-]+/g, "_");
   const periodTag = isMonth ? targetMonth : `AllTime_${todayISO}`;
   const filename = `${safeShopName}_Ledger_${periodTag}.xlsx`;
