@@ -6,6 +6,7 @@ import {
   updateShopProfileAction,
   changeOwnPasswordAction,
 } from "@/actions/settings.actions";
+import { exportAccountingExcelAction } from "@/actions/export.actions";
 import {
   Store,
   Phone,
@@ -16,6 +17,8 @@ import {
   EyeOff,
   Loader2,
   CheckCircle2,
+  FileSpreadsheet,
+  Download,
 } from "lucide-react";
 
 type ProfileData = {
@@ -28,8 +31,10 @@ type ProfileData = {
 
 export default function SettingsClient({
   initialProfile,
+  todayISO,
 }: {
   initialProfile: ProfileData;
+  todayISO: string;
 }) {
   const [name, setName] = useState(initialProfile.name);
   const [shopPhone, setShopPhone] = useState(initialProfile.shopPhone);
@@ -38,6 +43,12 @@ export default function SettingsClient({
     initialProfile.receiptFooter,
   );
 
+  // Excel Export State
+  const [exportMode, setExportMode] = useState<"MONTH" | "ALL">("MONTH");
+  const [exportMonth, setExportMonth] = useState(todayISO.slice(0, 7));
+  const [exporting, setExporting] = useState(false);
+
+  // Password Change State
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmNewPassword, setConfirmNewPassword] = useState("");
@@ -60,6 +71,38 @@ export default function SettingsClient({
         toast.success("Shop & voucher profile updated");
       }
     });
+  }
+
+  async function handleExportExcel() {
+    setExporting(true);
+    try {
+      const res = await exportAccountingExcelAction({
+        mode: exportMode,
+        month: exportMonth,
+      });
+
+      const byteChars = atob(res.base64);
+      const byteNumbers = new Array(byteChars.length);
+      for (let i = 0; i < byteChars.length; i++) {
+        byteNumbers[i] = byteChars.charCodeAt(i);
+      }
+      const blob = new Blob([new Uint8Array(byteNumbers)], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      });
+
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = res.filename;
+      link.click();
+      URL.revokeObjectURL(url);
+
+      toast.success(`Exported ${res.filename}`);
+    } catch {
+      toast.error("Failed to generate Excel report");
+    } finally {
+      setExporting(false);
+    }
   }
 
   function handleChangePassword(e: React.FormEvent) {
@@ -92,13 +135,87 @@ export default function SettingsClient({
           Shop &amp; Voucher Settings
         </h1>
         <p className="text-sm text-slate-400 mt-0.5">
-          Customize shop details printed on customer receipts and manage account
-          security
+          Customize customer receipts, download monthly closing Excel reports,
+          and manage security
         </p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 animate-fade-up delay-75">
-        {/* Left 2 Columns: Shop Profile Form */}
+      {/* Monthly Closing & Excel Export Card */}
+      <div className="bg-[#171B2B] border border-emerald-500/35 rounded-3xl p-5 sm:p-6 space-y-4 animate-fade-up delay-75">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#252B42]">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-400">
+              <FileSpreadsheet className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="font-bold text-base text-white">
+                Monthly Closing &amp; Excel Backup (.xlsx)
+              </h2>
+              <p className="text-xs text-slate-400">
+                Download 6-sheet accounting workbook (Summary, Sales, Inventory,
+                Stock, Due Ledger, Cashbook)
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="inline-flex p-1 rounded-2xl bg-[#0E111B] border border-[#2B324B]">
+              <button
+                type="button"
+                onClick={() => setExportMode("MONTH")}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+                  exportMode === "MONTH"
+                    ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/45"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                Monthly Closing (လချုပ်)
+              </button>
+              <button
+                type="button"
+                onClick={() => setExportMode("ALL")}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+                  exportMode === "ALL"
+                    ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/45"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                All-Time Backup (စာရင်းအားလုံး)
+              </button>
+            </div>
+
+            {exportMode === "MONTH" && (
+              <input
+                type="month"
+                value={exportMonth}
+                onChange={(e) => setExportMonth(e.target.value)}
+                className="px-3.5 py-2 bg-[#0E111B] border border-[#2B324B] rounded-2xl font-mono text-xs sm:text-sm text-slate-100 focus:outline-none focus:border-emerald-500"
+              />
+            )}
+          </div>
+
+          <button
+            type="button"
+            disabled={exporting}
+            onClick={handleExportExcel}
+            className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold rounded-2xl inline-flex items-center justify-center gap-2 shadow-lg shadow-emerald-950/40 transition-all"
+          >
+            {exporting ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Download className="w-4 h-4" />
+            )}
+            <span>
+              {exporting ? "Generating Excel..." : "Download Excel (.xlsx)"}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {/* Shop Profile & Live Voucher Preview */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 animate-fade-up delay-150">
         <form
           onSubmit={handleSaveProfile}
           className="lg:col-span-2 bg-[#171B2B] border border-[#2C334D] rounded-3xl p-5 sm:p-6 space-y-4"
@@ -195,7 +312,7 @@ export default function SettingsClient({
           </button>
         </form>
 
-        {/* Right Column: Live Mini Voucher Preview */}
+        {/* Live Mini Voucher Preview */}
         <div className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-5 space-y-3">
           <p className="text-xs font-semibold text-slate-400">
             Live Voucher Preview
@@ -246,7 +363,7 @@ export default function SettingsClient({
       {/* Change Own Password Card */}
       <form
         onSubmit={handleChangePassword}
-        className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-5 sm:p-6 space-y-4 animate-fade-up delay-150"
+        className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-5 sm:p-6 space-y-4 animate-fade-up delay-225"
       >
         <div className="flex items-center justify-between pb-3 border-b border-[#252B42]">
           <div className="flex items-center gap-3">
