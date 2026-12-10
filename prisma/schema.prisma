@@ -4,8 +4,35 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
-  url      = env("DATABASE_URL")
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  USER
+}
+
+enum PaymentMethod {
+  CASH
+  KPAY
+  WAVEPAY
+  AYAPAY
+}
+
+enum AdjustmentReason {
+  OPENING_STOCK
+  DAMAGED
+  EXPIRED
+  SELF_USE
+  GIFT
+  RETURN_IN
+  RETURN_OUT
+}
+
+enum OrderStatus {
+  PAID
+  PARTIAL
+  UNPAID
 }
 
 model User {
@@ -13,7 +40,7 @@ model User {
   name         String
   username     String   @unique
   passwordHash String
-  role         String   @default("USER")
+  role         Role     @default(USER)
   isActive     Boolean  @default(true)
   monthlyFee   Int      @default(0)
   paidAmount   Int      @default(0)
@@ -103,17 +130,17 @@ model StockIn {
 }
 
 model StockAdjustment {
-  id        String    @id @default(cuid())
+  id        String           @id @default(cuid())
   userId    String
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   productId String
-  product   Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  product   Product          @relation(fields: [productId], references: [id], onDelete: Cascade)
   date      String
   quantity  Int
-  reason    String
+  reason    AdjustmentReason
   note      String?
   deletedAt DateTime?
-  createdAt DateTime  @default(now())
+  createdAt DateTime         @default(now())
 
   @@index([userId, date])
   @@index([productId])
@@ -138,23 +165,23 @@ model Customer {
 }
 
 model Order {
-  id            String    @id @default(cuid())
+  id            String         @id @default(cuid())
   userId        String
-  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   customerId    String
-  customer      Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  customer      Customer       @relation(fields: [customerId], references: [id], onDelete: Cascade)
   orderDate     String
   subtotal      Int
-  discount      Int       @default(0)
-  deliveryFee   Int       @default(0)
+  discount      Int            @default(0)
+  deliveryFee   Int            @default(0)
   totalAmount   Int
-  paidAmount    Int       @default(0)
-  status        String    @default("PAID")
-  paymentMethod String?
+  paidAmount    Int            @default(0)
+  status        OrderStatus    @default(PAID)
+  paymentMethod PaymentMethod?
   paidDate      String?
   note          String?
   deletedAt     DateTime?
-  createdAt     DateTime  @default(now())
+  createdAt     DateTime       @default(now())
 
   items    OrderItem[]
   payments CustomerPayment[]
@@ -179,19 +206,19 @@ model OrderItem {
 }
 
 model CustomerPayment {
-  id            String    @id @default(cuid())
+  id            String        @id @default(cuid())
   userId        String
-  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   customerId    String
-  customer      Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  customer      Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
   orderId       String?
-  order         Order?    @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  order         Order?        @relation(fields: [orderId], references: [id], onDelete: SetNull)
   date          String
   amount        Int
-  paymentMethod String
+  paymentMethod PaymentMethod
   note          String?
   deletedAt     DateTime?
-  createdAt     DateTime  @default(now())
+  createdAt     DateTime      @default(now())
 
   @@index([userId, date])
   @@index([customerId])
@@ -199,49 +226,49 @@ model CustomerPayment {
 }
 
 model SupplierPayment {
-  id            String    @id @default(cuid())
+  id            String        @id @default(cuid())
   userId        String
-  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   supplierId    String
-  supplier      Supplier  @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  supplier      Supplier      @relation(fields: [supplierId], references: [id], onDelete: Cascade)
   date          String
   amount        Int
-  paymentMethod String
+  paymentMethod PaymentMethod
   note          String?
   deletedAt     DateTime?
-  createdAt     DateTime  @default(now())
+  createdAt     DateTime      @default(now())
 
   @@index([userId, date])
   @@index([supplierId])
 }
 
 model Expense {
-  id            String    @id @default(cuid())
+  id            String        @id @default(cuid())
   userId        String
-  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   date          String
   title         String
   amount        Int
-  paymentMethod String
+  paymentMethod PaymentMethod
   note          String?
   deletedAt     DateTime?
-  createdAt     DateTime  @default(now())
+  createdAt     DateTime      @default(now())
 
   @@index([userId, date])
 }
 
 model CashbookEntry {
-  id         String    @id @default(cuid())
+  id         String         @id @default(cuid())
   userId     String
-  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user       User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   date       String
-  type       String    // "TRANSFER" | "CAPITAL_IN" | "OWNER_DRAWING"
-  fromMethod String?
-  toMethod   String?
+  type       String
+  fromMethod PaymentMethod?
+  toMethod   PaymentMethod?
   amount     Int
   note       String?
   deletedAt  DateTime?
-  createdAt  DateTime  @default(now())
+  createdAt  DateTime       @default(now())
 
   @@index([userId, date])
 }
