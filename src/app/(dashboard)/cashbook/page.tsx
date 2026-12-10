@@ -3,10 +3,8 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getTodayYangonISO } from "@/lib/date";
 import { PAYMENT_METHODS } from "@/lib/constants";
-import CashbookClient, {
-  type ChannelBalance,
-  type CashbookEntryRow,
-} from "@/components/cashbook/CashbookClient";
+import CashbookClient, { CashbookEntryRow, ChannelBalance } from "@/components/cashbook/CashbookClient";
+
 
 export default async function CashbookPage() {
   const user = await getCurrentUser();

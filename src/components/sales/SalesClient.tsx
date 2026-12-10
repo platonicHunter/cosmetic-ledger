@@ -1,11 +1,17 @@
 "use client";
 
+import Link from "next/link";
 import { useState, useTransition } from "react";
+import { toast } from "sonner";
 import { createSaleAction, deleteSaleAction } from "@/actions/order.actions";
 import BottomDrawer from "@/components/shared/BottomDrawer";
+import DatePicker from "@/components/shared/DatePicker";
 import EntityCombobox from "@/components/shared/EntityCombobox";
 import PaymentMethodPicker from "@/components/shared/PaymentMethodPicker";
-import VoucherCard, { type VoucherData } from "@/components/shared/VoucherCard";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent } from "@/components/ui/card";
 import {
   formatMMK,
   getPaymentMethodMeta,
@@ -17,16 +23,19 @@ import {
   Plus,
   Trash2,
   TrendingUp,
-  ReceiptText,
   Search,
   Calendar,
   Loader2,
   X,
+  AlertCircle,
+  Wallet,
+  CheckCircle2,
 } from "lucide-react";
 
 export type SellableProduct = {
   id: string;
   name: string;
+  unit?: string;
   defaultCostPrice: number;
   defaultSellPrice: number;
   currentStock: number;
@@ -35,10 +44,13 @@ export type SellableProduct = {
 export type SaleOrderRow = {
   id: string;
   orderDate: string;
+  customerId: string;
   customerName: string;
   subtotal: number;
   discount: number;
   totalAmount: number;
+  paidAmount: number;
+  status: string;
   totalCost: number;
   profit: number;
   paymentMethod: string | null;
@@ -47,11 +59,18 @@ export type SaleOrderRow = {
     id: string;
     productId: string;
     productName: string;
+    unit?: string;
     quantity: number;
     unitCost: number;
     unitPrice: number;
     total: number;
   }[];
+};
+
+type CustomerOption = {
+  id: string;
+  name: string;
+  phone: string | null;
 };
 
 type CartLine = {
@@ -64,32 +83,36 @@ type CartLine = {
 export default function SalesClient({
   orders,
   products,
+  customers = [],
   todayISO,
 }: {
   orders: SaleOrderRow[];
   products: SellableProduct[];
+  customers?: CustomerOption[];
   todayISO: string;
 }) {
   const [search, setSearch] = useState("");
   const [dateFilter, setDateFilter] = useState<"ALL" | "TODAY" | "MONTH">("MONTH");
-  const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [statusFilter, setStatusFilter] = useState<
+    "ALL" | "PAID" | "PARTIAL" | "UNPAID"
+  >("ALL");
   const [isPending, startTransition] = useTransition();
 
   // New Sale POS Drawer
   const [posOpen, setPosOpen] = useState(false);
   const [orderDate, setOrderDate] = useState(todayISO);
-  const [customerName, setCustomerName] = useState("");
+  const [selectedCustomerId, setSelectedCustomerId] = useState("");
+  const [newCustomerName, setNewCustomerName] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethodValue>("CASH");
+  const [paidMode, setPaidMode] = useState<"FULL" | "PARTIAL" | "UNPAID">("FULL");
+  const [partialPaidInput, setPartialPaidInput] = useState("");
   const [discount, setDiscount] = useState("0");
   const [note, setNote] = useState("");
   const [lines, setLines] = useState<CartLine[]>([]);
 
-  // Voucher Modal
-  const [selectedVoucher, setSelectedVoucher] = useState<VoucherData | null>(null);
-
   const currentMonth = todayISO.slice(0, 7);
 
-  const filteredOrders = orders.filter((o) => {
+  const dateAndSearchOrders = orders.filter((o) => {
     if (dateFilter === "TODAY" && o.orderDate !== todayISO) return false;
     if (dateFilter === "MONTH" && !o.orderDate.startsWith(currentMonth))
       return false;
@@ -104,32 +127,57 @@ export default function SalesClient({
     return true;
   });
 
-  const periodRevenue = filteredOrders.reduce((s, o) => s + o.totalAmount, 0);
-  const periodCost = filteredOrders.reduce((s, o) => s + o.totalCost, 0);
-  const periodProfit = filteredOrders.reduce((s, o) => s + o.profit, 0);
+  const periodTotalSales = dateAndSearchOrders.reduce(
+    (s, o) => s + o.totalAmount,
+    0
+  );
+  const periodPaid = dateAndSearchOrders.reduce((s, o) => s + o.paidAmount, 0);
+  const periodUnpaid = dateAndSearchOrders.reduce(
+    (s, o) => s + Math.max(0, o.totalAmount - o.paidAmount),
+    0
+  );
+  const periodProfit = dateAndSearchOrders.reduce((s, o) => s + o.profit, 0);
+
+  const filteredOrders = dateAndSearchOrders.filter((o) => {
+    if (statusFilter !== "ALL" && o.status !== statusFilter) return false;
+    return true;
+  });
 
   const productOptions = products.map((p) => ({
     id: p.id,
     label: p.name,
     sublabel: `Sell: ${formatMMK(p.defaultSellPrice)}`,
-    badge: `Stock: ${p.currentStock}`,
+    badge:
+      p.currentStock <= 0
+        ? `Out of stock (0 ${p.unit || "pcs"})`
+        : `Stock: ${p.currentStock} ${p.unit || "pcs"}`,
+  }));
+
+  const customerOptions = customers.map((c) => ({
+    id: c.id,
+    label: c.name,
+    sublabel: c.phone || undefined,
   }));
 
   function openNewSale() {
-    const first = products[0];
+    const firstAvailable =
+      products.find((p) => p.currentStock > 0) ?? products[0];
     setOrderDate(todayISO);
-    setCustomerName("");
+    setSelectedCustomerId("");
+    setNewCustomerName("");
     setPaymentMethod("CASH");
+    setPaidMode("FULL");
+    setPartialPaidInput("");
     setDiscount("0");
     setNote("");
     setLines(
-      first
+      firstAvailable
         ? [
             {
               key: crypto.randomUUID(),
-              productId: first.id,
+              productId: firstAvailable.id,
               quantity: "1",
-              unitPrice: String(first.defaultSellPrice),
+              unitPrice: String(firstAvailable.defaultSellPrice),
             },
           ]
         : []
@@ -138,15 +186,16 @@ export default function SalesClient({
   }
 
   function addLine() {
-    const first = products[0];
-    if (!first) return;
+    const firstAvailable =
+      products.find((p) => p.currentStock > 0) ?? products[0];
+    if (!firstAvailable) return;
     setLines((prev) => [
       ...prev,
       {
         key: crypto.randomUUID(),
-        productId: first.id,
+        productId: firstAvailable.id,
         quantity: "1",
-        unitPrice: String(first.defaultSellPrice),
+        unitPrice: String(firstAvailable.defaultSellPrice),
       },
     ]);
   }
@@ -161,8 +210,17 @@ export default function SalesClient({
     setLines((prev) => prev.filter((line) => line.key !== key));
   }
 
-  // Live Cart Calculations
   const productMap = new Map(products.map((p) => [p.id, p]));
+  const requestedByProduct = new Map<string, number>();
+
+  for (const line of lines) {
+    const qty = Math.max(0, Number(line.quantity) || 0);
+    requestedByProduct.set(
+      line.productId,
+      (requestedByProduct.get(line.productId) ?? 0) + qty
+    );
+  }
+
   const cartSubtotal = lines.reduce((sum, line) => {
     const qty = Math.max(0, Number(line.quantity) || 0);
     const price = Math.max(0, Number(line.unitPrice) || 0);
@@ -179,14 +237,51 @@ export default function SalesClient({
   const cartGrandTotal = Math.max(0, cartSubtotal - cartDiscount);
   const cartEstimatedProfit = cartGrandTotal - cartCost;
 
+  const computedPaidNow =
+    paidMode === "FULL"
+      ? cartGrandTotal
+      : paidMode === "UNPAID"
+      ? 0
+      : Math.min(cartGrandTotal, Math.max(0, Number(partialPaidInput) || 0));
+  const computedDue = Math.max(0, cartGrandTotal - computedPaidNow);
+
   function handleSaveSale(e: React.FormEvent) {
     e.preventDefault();
-    setMsg(null);
+
+    for (const [pid, reqQty] of requestedByProduct.entries()) {
+      const prod = productMap.get(pid);
+      if (!prod) continue;
+      const unitLabel = prod.unit || "pcs";
+      if (prod.currentStock <= 0) {
+        toast.error(
+          `"${prod.name}" တွင် လက်ကျန် Stock မရှိတော့ပါ (0 ${unitLabel})`
+        );
+        return;
+      }
+      if (reqQty > prod.currentStock) {
+        toast.error(
+          `"${prod.name}" လက်ကျန်မလုံလောက်ပါ (လက်ကျန် ${prod.currentStock} ${unitLabel} သာရှိသည်)`
+        );
+        return;
+      }
+    }
+
+    if (computedDue > 0 && !selectedCustomerId && !newCustomerName.trim()) {
+      toast.error(
+        "Please select or enter a customer name for unpaid/partial sales"
+      );
+      return;
+    }
+
     startTransition(async () => {
       const res = await createSaleAction({
         orderDate,
-        customerName,
-        paymentMethod,
+        customerId: selectedCustomerId || undefined,
+        customerName: selectedCustomerId
+          ? undefined
+          : newCustomerName.trim() || "Walk-in Customer",
+        paidAmount: computedPaidNow,
+        paymentMethod: computedPaidNow > 0 ? paymentMethod : undefined,
         discount: Number(discount || 0),
         note,
         items: lines.map((l) => ({
@@ -197,31 +292,15 @@ export default function SalesClient({
       });
 
       if (res?.error) {
-        setMsg({ type: "err", text: res.error });
+        toast.error(res.error);
       } else {
         setPosOpen(false);
-        setMsg({ type: "ok", text: "Sale recorded and profit updated" });
+        toast.success(
+          computedDue > 0
+            ? `Sale saved • Balance due: ${formatMMK(computedDue)}`
+            : "Sale recorded and profit updated"
+        );
       }
-    });
-  }
-
-  function openVoucher(order: SaleOrderRow) {
-    setSelectedVoucher({
-      id: order.id,
-      date: order.orderDate,
-      customerName: order.customerName,
-      paymentMethod: order.paymentMethod || "CASH",
-      totalAmount: order.totalAmount,
-      paidAmount: order.totalAmount,
-      discount: order.discount,
-      note: order.note,
-      items: order.items.map((it) => ({
-        id: it.id,
-        productName: it.productName,
-        quantity: it.quantity,
-        unitPrice: it.unitPrice,
-        subtotal: it.total,
-      })),
     });
   }
 
@@ -234,217 +313,313 @@ export default function SalesClient({
             Sales &amp; Profit Ledger
           </h1>
           <p className="text-sm text-slate-400 mt-0.5">
-            Record sales orders and track realized profit per item and voucher
+            Track collected cash, unpaid credit dues, and realized profit per order
           </p>
         </div>
+
+        <Button
+          type="button"
+          onClick={openNewSale}
+          className="rounded-2xl bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white border border-rose-400/30 shadow-lg shadow-rose-950/50 self-start sm:self-auto"
+        >
+          <Plus className="w-4 h-4 mr-1.5" />
+          New Sale
+        </Button>
+      </div>
+
+      {/* 4-Card Period Summary Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 animate-fade-up delay-75">
+        <Card className="bg-[#171B2B] border-[#2C334D] rounded-2xl">
+          <CardContent className="p-4">
+            <p className="text-xs text-slate-400">Total Sales</p>
+            <p className="font-mono text-base sm:text-xl font-bold text-white mt-1">
+              {formatMMK(periodTotalSales)}
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-[#171B2B] border-emerald-500/35 rounded-2xl">
+          <CardContent className="p-4">
+            <div className="flex items-center gap-1.5 text-xs text-emerald-300">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>Paid (Collected)</span>
+            </div>
+            <p className="font-mono text-base sm:text-xl font-bold text-emerald-300 mt-1">
+              {formatMMK(periodPaid)}
+            </p>
+          </CardContent>
+        </Card>
 
         <button
           type="button"
-          onClick={openNewSale}
-          className="px-4 py-2.5 text-xs font-semibold bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white border border-rose-400/30 rounded-2xl shadow-lg shadow-rose-950/50 inline-flex items-center gap-1.5 self-start sm:self-auto transition-all"
-        >
-          <Plus className="w-4 h-4" />
-          <span>New Sale</span>
-        </button>
-      </div>
-
-      {/* Period Summary Strip */}
-      <div className="grid grid-cols-3 gap-3.5 animate-fade-up delay-75">
-        <div className="bg-[#171B2B] border border-[#2C334D] rounded-2xl p-4">
-          <p className="text-xs text-slate-400">Sales Revenue</p>
-          <p className="font-mono text-base sm:text-xl font-bold text-white mt-1">
-            {formatMMK(periodRevenue)}
-          </p>
-        </div>
-
-        <div className="bg-[#171B2B] border border-[#2C334D] rounded-2xl p-4">
-          <p className="text-xs text-slate-400">Product Cost</p>
-          <p className="font-mono text-base sm:text-xl font-bold text-slate-300 mt-1">
-            {formatMMK(periodCost)}
-          </p>
-        </div>
-
-        <div className="bg-[#171B2B] border border-emerald-500/45 rounded-2xl p-4">
-          <div className="flex items-center gap-1.5 text-xs text-emerald-300">
-            <TrendingUp className="w-3.5 h-3.5" />
-            <span>Gross Profit</span>
-          </div>
-          <p
-            className={`font-mono text-base sm:text-xl font-bold mt-1 ${
-              periodProfit >= 0 ? "text-emerald-400" : "text-rose-400"
-            }`}
-          >
-            {periodProfit >= 0 ? "+" : ""}
-            {formatMMK(periodProfit)}
-          </p>
-        </div>
-      </div>
-
-      {msg && (
-        <div
-          className={`text-sm font-medium px-4 py-3 rounded-2xl animate-fade-in ${
-            msg.type === "ok"
-              ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/40"
-              : "bg-rose-500/15 text-rose-300 border border-rose-500/40 animate-shake"
+          onClick={() =>
+            setStatusFilter(statusFilter === "UNPAID" ? "ALL" : "UNPAID")
+          }
+          className={`text-left bg-[#171B2B] border rounded-2xl transition-all ${
+            statusFilter === "UNPAID"
+              ? "border-amber-400 bg-[#1E2336]"
+              : periodUnpaid > 0
+              ? "border-amber-500/45 hover:bg-[#1C2134]"
+              : "border-[#2C334D]"
           }`}
         >
-          {msg.text}
-        </div>
-      )}
+          <div className="p-4">
+            <div className="flex items-center gap-1.5 text-xs text-amber-300">
+              <Wallet className="w-3.5 h-3.5" />
+              <span>Unpaid (Credit Due)</span>
+            </div>
+            <p className="font-mono text-base sm:text-xl font-bold text-amber-300 mt-1">
+              {formatMMK(periodUnpaid)}
+            </p>
+          </div>
+        </button>
 
-      {/* Filters */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-up delay-150">
-        <div className="inline-flex p-1 rounded-2xl bg-[#111420] border border-[#262C42] self-start">
-          {(
-            [
-              { id: "TODAY", label: "Today" },
-              { id: "MONTH", label: "This Month" },
-              { id: "ALL", label: "All Records" },
-            ] as const
-          ).map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setDateFilter(t.id)}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all ${
-                dateFilter === t.id
-                  ? "bg-[#1D2338] text-white border border-[#343E60]"
-                  : "text-slate-400 hover:text-slate-200"
+        <Card className="bg-[#171B2B] border-[#2C334D] rounded-2xl">
+          <CardContent className="p-4">
+            <div className="flex items-center gap-1.5 text-xs text-slate-300">
+              <TrendingUp className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Gross Profit</span>
+            </div>
+            <p
+              className={`font-mono text-base sm:text-xl font-bold mt-1 ${
+                periodProfit >= 0 ? "text-emerald-400" : "text-rose-400"
               }`}
             >
-              {t.label}
-            </button>
-          ))}
+              {periodProfit >= 0 ? "+" : ""}
+              {formatMMK(periodProfit)}
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Date, Payment Status & Search Filters */}
+      <div className="space-y-2.5 animate-fade-up delay-150">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="inline-flex p-1 rounded-2xl bg-[#111420] border border-[#262C42] self-start">
+            {(
+              [
+                { id: "TODAY", label: "Today" },
+                { id: "MONTH", label: "This Month" },
+                { id: "ALL", label: "All Records" },
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setDateFilter(t.id)}
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+                  dateFilter === t.id
+                    ? "bg-[#1D2338] text-white border border-[#343E60]"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="relative flex-1 sm:max-w-xs">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search item or buyer..."
+              className="pl-9 rounded-xl bg-[#171B2B] border-[#2C334D] text-slate-100 placeholder:text-slate-500"
+            />
+          </div>
         </div>
 
-        <div className="relative flex-1 sm:max-w-xs">
-          <Search className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search item or buyer..."
-            className="w-full pl-9 pr-3 py-2 bg-[#171B2B] border border-[#2C334D] rounded-xl text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-rose-500"
-          />
+        {/* Status Pills */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              { id: "ALL", label: `All (${dateAndSearchOrders.length})` },
+              {
+                id: "PAID",
+                label: `Paid (${
+                  dateAndSearchOrders.filter((o) => o.status === "PAID").length
+                })`,
+              },
+              {
+                id: "PARTIAL",
+                label: `Partial (${
+                  dateAndSearchOrders.filter((o) => o.status === "PARTIAL").length
+                })`,
+              },
+              {
+                id: "UNPAID",
+                label: `Unpaid (${
+                  dateAndSearchOrders.filter((o) => o.status === "UNPAID").length
+                })`,
+              },
+            ] as const
+          ).map((st) => (
+            <button
+              key={st.id}
+              type="button"
+              onClick={() => setStatusFilter(st.id)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all ${
+                statusFilter === st.id
+                  ? st.id === "UNPAID"
+                    ? "bg-amber-500/20 text-amber-300 border-amber-500/45"
+                    : st.id === "PAID"
+                    ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/45"
+                    : "bg-rose-500/20 text-rose-300 border-rose-500/45"
+                  : "bg-[#171B2B] text-slate-400 border-[#2C334D] hover:text-slate-200"
+              }`}
+            >
+              {st.label}
+            </button>
+          ))}
         </div>
       </div>
 
       {/* Orders List */}
       <div className="space-y-3 animate-fade-up delay-225">
         {filteredOrders.length === 0 ? (
-          <div className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-8 text-center space-y-2">
-            <ShoppingBag className="w-8 h-8 text-slate-500 mx-auto" />
-            <p className="text-sm text-slate-400">
-              No sales records found for this period.
-            </p>
-          </div>
+          <Card className="bg-[#171B2B] border-[#2C334D] rounded-3xl">
+            <CardContent className="p-8 text-center space-y-2">
+              <ShoppingBag className="w-8 h-8 text-rose-400 mx-auto" />
+              <p className="text-sm text-slate-400">
+                No sales records match your current filter.
+              </p>
+            </CardContent>
+          </Card>
         ) : (
           filteredOrders.map((order) => {
             const payMeta = getPaymentMethodMeta(order.paymentMethod);
-            return (
-              <div
-                key={order.id}
-                className="bg-[#171B2B] hover:bg-[#1C2134] border border-[#2C334D] hover:border-rose-500/50 rounded-3xl p-4 sm:p-5 transition-all space-y-3"
-              >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-xs font-bold text-slate-400">
-                      #{order.id.slice(-6).toUpperCase()}
-                    </span>
-                    <span className="inline-flex items-center gap-1 text-xs text-slate-300">
-                      <Calendar className="w-3.5 h-3.5 text-slate-500" />
-                      {formatDateShort(order.orderDate)}
-                    </span>
-                    {order.customerName !== "Walk-in Customer" && (
-                      <span className="text-xs font-semibold text-slate-200 bg-[#0F121D] border border-[#282F47] px-2.5 py-0.5 rounded-full">
-                        {order.customerName}
-                      </span>
-                    )}
-                    <span
-                      className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border ${payMeta.badgeClass}`}
-                    >
-                      {payMeta.shortLabel}
-                    </span>
-                  </div>
+            const balanceDue = Math.max(0, order.totalAmount - order.paidAmount);
 
-                  <div className="flex items-center gap-2.5 self-end sm:self-auto">
-                    <div className="text-right">
-                      <p className="font-mono font-bold text-base text-white">
-                        {formatMMK(order.totalAmount)}
-                      </p>
-                      <p
-                        className={`font-mono text-xs font-semibold ${
-                          order.profit >= 0 ? "text-emerald-400" : "text-rose-400"
+            return (
+              <Card
+                key={order.id}
+                className="bg-[#171B2B] hover:bg-[#1C2134] border-[#2C334D] hover:border-rose-500/50 rounded-3xl transition-all"
+              >
+                <CardContent className="p-4 sm:p-5 space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-xs font-bold text-slate-400">
+                        #{order.id.slice(-6).toUpperCase()}
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-xs text-slate-300">
+                        <Calendar className="w-3.5 h-3.5 text-rose-400" />
+                        {formatDateShort(order.orderDate)}
+                      </span>
+                      <Link
+                        href={`/customers/${order.customerId}`}
+                        className="text-xs font-semibold text-slate-200 hover:text-rose-300 bg-[#0F121D] border border-[#282F47] px-2.5 py-0.5 rounded-full transition-colors"
+                      >
+                        {order.customerName}
+                      </Link>
+                      <Badge
+                        variant="outline"
+                        className={`text-[10px] ${
+                          order.status === "PAID"
+                            ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/35"
+                            : order.status === "PARTIAL"
+                            ? "bg-amber-500/15 text-amber-300 border-amber-500/35"
+                            : "bg-rose-500/15 text-rose-300 border-rose-500/35"
                         }`}
                       >
-                        {order.profit >= 0 ? "+" : ""}
-                        {formatMMK(order.profit)} profit
-                      </p>
+                        {order.status}
+                      </Badge>
+                      {order.paymentMethod && (
+                        <Badge
+                          variant="outline"
+                          className={`text-[10px] ${payMeta.badgeClass}`}
+                        >
+                          {payMeta.shortLabel}
+                        </Badge>
+                      )}
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => openVoucher(order)}
-                      className="p-2 rounded-xl bg-[#0F121D] hover:bg-[#232940] text-slate-300 border border-[#2C334D] transition-colors"
-                      title="View Receipt"
-                    >
-                      <ReceiptText className="w-4 h-4" />
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={isPending}
-                      onClick={() => {
-                        if (!confirm("Void this sale and restore product stock?"))
-                          return;
-                        startTransition(async () => {
-                          const res = await deleteSaleAction(order.id);
-                          if (res?.error) setMsg({ type: "err", text: res.error });
-                        });
-                      }}
-                      className="p-2 rounded-xl text-slate-400 hover:text-rose-400 hover:bg-rose-500/15 border border-transparent hover:border-rose-500/35 transition-colors"
-                      title="Delete Sale"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Line Items Summary */}
-                <div className="pt-2.5 border-t border-[#252B42] space-y-1.5">
-                  {order.items.map((it) => {
-                    const lineProfit = (it.unitPrice - it.unitCost) * it.quantity;
-                    return (
-                      <div
-                        key={it.id}
-                        className="flex items-center justify-between gap-2 text-xs"
-                      >
-                        <span className="text-slate-200 truncate">
-                          {it.productName}{" "}
-                          <span className="font-mono text-slate-400">
-                            ×{it.quantity}
-                          </span>
-                        </span>
-                        <div className="flex items-center gap-3 shrink-0 font-mono">
-                          <span className="text-slate-400">
-                            {formatMMK(it.total)}
-                          </span>
+                    <div className="flex items-center gap-2.5 self-end sm:self-auto">
+                      <div className="text-right">
+                        <p className="font-mono font-bold text-base text-white">
+                          {formatMMK(order.totalAmount)}
+                        </p>
+                        <div className="flex items-center justify-end gap-2 font-mono text-xs">
+                          {balanceDue > 0 && (
+                            <span className="text-amber-300 font-semibold">
+                              Due: {formatMMK(balanceDue)}
+                            </span>
+                          )}
                           <span
-                            className={
-                              lineProfit >= 0
+                            className={`font-semibold ${
+                              order.profit >= 0
                                 ? "text-emerald-400"
                                 : "text-rose-400"
-                            }
+                            }`}
                           >
-                            ({lineProfit >= 0 ? "+" : ""}
-                            {formatMMK(lineProfit)})
+                            {order.profit >= 0 ? "+" : ""}
+                            {formatMMK(order.profit)} profit
                           </span>
                         </div>
                       </div>
-                    );
-                  })}
-                </div>
-              </div>
+
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        disabled={isPending}
+                        onClick={() => {
+                          if (
+                            !confirm(
+                              "Void this sale and restore product stock?"
+                            )
+                          )
+                            return;
+                          startTransition(async () => {
+                            const res = await deleteSaleAction(order.id);
+                            if (res?.error) toast.error(res.error);
+                            else toast.success("Sale voided");
+                          });
+                        }}
+                        className="h-9 w-9 rounded-xl text-slate-300 hover:text-rose-400 hover:bg-rose-500/15"
+                        title="Delete Sale"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </Button>
+                    </div>
+                  </div>
+
+                  {/* Line Items Summary */}
+                  <div className="pt-2.5 border-t border-[#252B42] space-y-1.5">
+                    {order.items.map((it) => {
+                      const lineProfit =
+                        (it.unitPrice - it.unitCost) * it.quantity;
+                      return (
+                        <div
+                          key={it.id}
+                          className="flex items-center justify-between gap-2 text-xs"
+                        >
+                          <span className="text-slate-200 truncate">
+                            {it.productName}{" "}
+                            <span className="font-mono text-slate-400">
+                              ×{it.quantity} {it.unit || "pcs"}
+                            </span>
+                          </span>
+                          <div className="flex items-center gap-3 shrink-0 font-mono">
+                            <span className="text-slate-400">
+                              {formatMMK(it.total)}
+                            </span>
+                            <span
+                              className={
+                                lineProfit >= 0
+                                  ? "text-emerald-400"
+                                  : "text-rose-400"
+                              }
+                            >
+                              ({lineProfit >= 0 ? "+" : ""}
+                              {formatMMK(lineProfit)})
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </CardContent>
+              </Card>
             );
           })
         )}
@@ -455,7 +630,7 @@ export default function SalesClient({
         open={posOpen}
         onClose={() => setPosOpen(false)}
         title="Record New Sale"
-        subtitle="Select sold items — stock deducts and profit calculates automatically"
+        subtitle="Pick date, customer, items, and paid or credit amount"
       >
         {products.length === 0 ? (
           <p className="text-sm text-slate-400 py-4">
@@ -464,30 +639,37 @@ export default function SalesClient({
           </p>
         ) : (
           <form onSubmit={handleSaveSale} className="space-y-4">
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                   Sale Date
                 </label>
-                <input
-                  type="date"
-                  required
-                  value={orderDate}
-                  onChange={(e) => setOrderDate(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-xs text-slate-100 focus:outline-none focus:border-rose-500"
-                />
+                <DatePicker value={orderDate} onChange={setOrderDate} />
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  Buyer Name (Optional)
+                  Customer
                 </label>
-                <input
-                  type="text"
-                  placeholder="Walk-in Customer"
-                  value={customerName}
-                  onChange={(e) => setCustomerName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-rose-500"
+                <EntityCombobox
+                  options={customerOptions}
+                  value={selectedCustomerId}
+                  onChange={(id) => {
+                    setSelectedCustomerId(id);
+                    if (id) setNewCustomerName("");
+                  }}
+                  allowClear
+                  placeholder={
+                    newCustomerName
+                      ? `New: ${newCustomerName}`
+                      : "Walk-in Customer (default)"
+                  }
+                  searchPlaceholder="Search or type new customer..."
+                  onQuickCreate={(typed) => {
+                    setSelectedCustomerId("");
+                    setNewCustomerName(typed);
+                  }}
+                  quickCreateLabel="Use new customer"
                 />
               </div>
             </div>
@@ -515,11 +697,21 @@ export default function SalesClient({
                 const lineProfit = prod
                   ? (price - prod.defaultCostPrice) * qty
                   : 0;
+                const totalReq = requestedByProduct.get(line.productId) ?? 0;
+                const unitLabel = prod?.unit || "pcs";
+                const isOutOfStock = prod ? prod.currentStock <= 0 : false;
+                const isOverStock = prod
+                  ? !isOutOfStock && totalReq > prod.currentStock
+                  : false;
 
                 return (
                   <div
                     key={line.key}
-                    className="p-3 rounded-2xl bg-[#0E111B] border border-[#282F47] space-y-2.5"
+                    className={`p-3 rounded-2xl bg-[#0E111B] border space-y-2.5 ${
+                      isOutOfStock || isOverStock
+                        ? "border-rose-500/60"
+                        : "border-[#282F47]"
+                    }`}
                   >
                     <div className="flex items-center gap-2">
                       <div className="flex-1">
@@ -528,6 +720,11 @@ export default function SalesClient({
                           value={line.productId}
                           onChange={(id) => {
                             const selected = productMap.get(id);
+                            if (selected && selected.currentStock <= 0) {
+                              toast.error(
+                                `"${selected.name}" တွင် လက်ကျန် Stock မရှိတော့ပါ (0 ${selected.unit || "pcs"})`
+                              );
+                            }
                             updateLine(line.key, {
                               productId: id,
                               unitPrice: selected
@@ -550,20 +747,42 @@ export default function SalesClient({
                       )}
                     </div>
 
+                    {(isOutOfStock || isOverStock) && prod && (
+                      <div className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/15 border border-rose-500/35 text-xs font-medium text-rose-300">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0 text-rose-400" />
+                        <span>
+                          {isOutOfStock
+                            ? `လက်ကျန် Stock မရှိတော့ပါ (0 ${unitLabel})`
+                            : `လက်ကျန် Stock မလုံလောက်ပါ (လက်ကျန် ${prod.currentStock} ${unitLabel} သာရှိသည်)`}
+                        </span>
+                      </div>
+                    )}
+
                     <div className="grid grid-cols-2 gap-2.5">
                       <div>
                         <span className="block text-[11px] text-slate-400 mb-1">
-                          Quantity
+                          Quantity ({unitLabel})
                         </span>
-                        <input
+                        <Input
                           type="number"
                           required
                           min={1}
                           value={line.quantity}
-                          onChange={(e) =>
-                            updateLine(line.key, { quantity: e.target.value })
-                          }
-                          className="w-full px-3 py-2 bg-[#171B2B] border border-[#2B324B] rounded-xl font-mono text-sm text-slate-100"
+                          onChange={(e) => {
+                            const nextVal = e.target.value;
+                            const num = Number(nextVal) || 0;
+                            if (
+                              prod &&
+                              prod.currentStock > 0 &&
+                              num > prod.currentStock
+                            ) {
+                              toast.warning(
+                                `"${prod.name}" လက်ကျန် ${prod.currentStock} ${unitLabel} သာရှိပါသည်`
+                              );
+                            }
+                            updateLine(line.key, { quantity: nextVal });
+                          }}
+                          className="rounded-xl bg-[#171B2B] border-[#2B324B] font-mono text-slate-100"
                         />
                       </div>
 
@@ -571,7 +790,7 @@ export default function SalesClient({
                         <span className="block text-[11px] text-slate-400 mb-1">
                           Unit Sell Price (MMK)
                         </span>
-                        <input
+                        <Input
                           type="number"
                           required
                           min={0}
@@ -579,7 +798,7 @@ export default function SalesClient({
                           onChange={(e) =>
                             updateLine(line.key, { unitPrice: e.target.value })
                           }
-                          className="w-full px-3 py-2 bg-[#171B2B] border border-[#2B324B] rounded-xl font-mono text-sm text-slate-100"
+                          className="rounded-xl bg-[#171B2B] border-[#2B324B] font-mono text-slate-100"
                         />
                       </div>
                     </div>
@@ -587,14 +806,22 @@ export default function SalesClient({
                     {prod && (
                       <div className="flex items-center justify-between text-[11px] pt-1 border-t border-[#1D2234]">
                         <span className="text-slate-400">
-                          Unit Cost:{" "}
-                          <span className="font-mono text-slate-300">
-                            {formatMMK(prod.defaultCostPrice)}
+                          Available:{" "}
+                          <span
+                            className={`font-mono font-semibold ${
+                              prod.currentStock <= 0
+                                ? "text-rose-400"
+                                : "text-slate-200"
+                            }`}
+                          >
+                            {prod.currentStock} {unitLabel}
                           </span>
                         </span>
                         <span
                           className={`font-mono font-semibold ${
-                            lineProfit >= 0 ? "text-emerald-400" : "text-rose-400"
+                            lineProfit >= 0
+                              ? "text-emerald-400"
+                              : "text-rose-400"
                           }`}
                         >
                           Item Profit: {lineProfit >= 0 ? "+" : ""}
@@ -607,18 +834,18 @@ export default function SalesClient({
               })}
             </div>
 
-            {/* Discount & Payment Method */}
+            {/* Discount & Note */}
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                   Discount (MMK)
                 </label>
-                <input
+                <Input
                   type="number"
                   min={0}
                   value={discount}
                   onChange={(e) => setDiscount(e.target.value)}
-                  className="w-full px-3.5 py-2 bg-[#0E111B] border border-[#2B324B] rounded-2xl font-mono text-sm text-slate-100"
+                  className="rounded-2xl bg-[#0E111B] border-[#2B324B] font-mono text-slate-100"
                 />
               </div>
 
@@ -626,27 +853,75 @@ export default function SalesClient({
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                   Note (Optional)
                 </label>
-                <input
-                  type="text"
+                <Input
                   placeholder="Optional remark"
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
-                  className="w-full px-3.5 py-2 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
+                  className="rounded-2xl bg-[#0E111B] border-[#2B324B] text-slate-100"
                 />
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Received Via
+            {/* Payment Status & Amount */}
+            <div className="space-y-3 pt-1">
+              <label className="block text-xs font-semibold text-slate-300">
+                Payment Status
               </label>
-              <PaymentMethodPicker
-                value={paymentMethod}
-                onChange={setPaymentMethod}
-              />
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: "FULL", label: "Full Paid" },
+                    { id: "PARTIAL", label: "Partial Paid" },
+                    { id: "UNPAID", label: "Unpaid (Credit)" },
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setPaidMode(m.id)}
+                    className={`py-2 px-2.5 rounded-xl text-xs font-semibold border transition-all ${
+                      paidMode === m.id
+                        ? "bg-rose-500/20 text-rose-200 border-rose-500/50"
+                        : "bg-[#0E111B] text-slate-400 border-[#2B324B] hover:text-slate-200"
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+
+              {paidMode === "PARTIAL" && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                    Paid Amount Now (MMK)
+                  </label>
+                  <Input
+                    type="number"
+                    required
+                    min={1}
+                    max={cartGrandTotal}
+                    placeholder="Enter partial amount..."
+                    value={partialPaidInput}
+                    onChange={(e) => setPartialPaidInput(e.target.value)}
+                    className="rounded-2xl bg-[#0E111B] border-[#2B324B] font-mono text-slate-100"
+                  />
+                </div>
+              )}
+
+              {computedPaidNow > 0 && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                    Received Via
+                  </label>
+                  <PaymentMethodPicker
+                    value={paymentMethod}
+                    onChange={setPaymentMethod}
+                  />
+                </div>
+              )}
             </div>
 
-            {/* Live Profit Summary Box */}
+            {/* Live Profit & Due Summary Box */}
             <div className="rounded-2xl bg-[#0E111B] border border-[#2B324B] p-4 space-y-2 text-xs">
               <div className="flex justify-between text-slate-400">
                 <span>Total Selling Amount</span>
@@ -655,16 +930,24 @@ export default function SalesClient({
                 </span>
               </div>
               <div className="flex justify-between text-slate-400">
-                <span>Total Product Cost</span>
-                <span className="font-mono text-slate-300">
-                  -{formatMMK(cartCost)}
+                <span>Paid Now</span>
+                <span className="font-mono text-emerald-300">
+                  {formatMMK(computedPaidNow)}
                 </span>
               </div>
+              {computedDue > 0 && (
+                <div className="flex justify-between text-amber-300 font-semibold">
+                  <span>Added to Customer Due</span>
+                  <span className="font-mono">{formatMMK(computedDue)}</span>
+                </div>
+              )}
               <div className="flex justify-between pt-2 border-t border-[#252B42] font-bold text-sm">
-                <span className="text-emerald-300">Net Profit Earned</span>
+                <span className="text-emerald-300">Gross Profit Earned</span>
                 <span
                   className={`font-mono ${
-                    cartEstimatedProfit >= 0 ? "text-emerald-400" : "text-rose-400"
+                    cartEstimatedProfit >= 0
+                      ? "text-emerald-400"
+                      : "text-rose-400"
                   }`}
                 >
                   {cartEstimatedProfit >= 0 ? "+" : ""}
@@ -673,26 +956,20 @@ export default function SalesClient({
               </div>
             </div>
 
-            <button
+            <Button
               type="submit"
               disabled={isPending || lines.length === 0}
-              className="w-full py-3 bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 disabled:opacity-50 text-white font-semibold rounded-2xl transition-all"
+              className="w-full py-5 rounded-2xl bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white font-semibold"
             >
               {isPending ? (
                 <Loader2 className="w-4 h-4 animate-spin mx-auto" />
               ) : (
                 "Complete Sale"
               )}
-            </button>
+            </Button>
           </form>
         )}
       </BottomDrawer>
-
-      {/* Receipt / Voucher Viewer */}
-      <VoucherCard
-        voucher={selectedVoucher}
-        onClose={() => setSelectedVoucher(null)}
-      />
     </div>
   );
 }

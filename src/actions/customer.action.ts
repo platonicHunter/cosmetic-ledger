@@ -19,7 +19,7 @@ const customerSchema = z.object({
 });
 
 export async function createCustomerAction(
-  input: z.infer<typeof customerSchema>
+  input: z.input<typeof customerSchema>
 ) {
   const user = await requireUser();
   const parsed = customerSchema.safeParse(input);
@@ -51,7 +51,7 @@ export async function createCustomerAction(
 
 export async function updateCustomerAction(
   customerId: string,
-  input: z.infer<typeof customerSchema>
+  input: z.input<typeof customerSchema>
 ) {
   const user = await requireUser();
   const parsed = customerSchema.safeParse(input);
@@ -104,6 +104,7 @@ export async function toggleArchiveCustomerAction(customerId: string) {
   });
 
   revalidatePath("/customers");
+  revalidatePath("/sales");
   return { success: true };
 }
 
@@ -116,7 +117,7 @@ const customerPaymentSchema = z.object({
 });
 
 export async function createCustomerPaymentAction(
-  input: z.infer<typeof customerPaymentSchema>
+  input: z.input<typeof customerPaymentSchema>
 ) {
   const user = await requireUser();
   const parsed = customerPaymentSchema.safeParse(input);
@@ -129,15 +130,106 @@ export async function createCustomerPaymentAction(
   });
   if (!customer) return { error: "Customer not found" };
 
-  await prisma.customerPayment.create({
-    data: {
-      userId: user.id,
-      customerId: customer.id,
-      date: parsed.data.date,
-      amount: parsed.data.amount,
-      paymentMethod: parsed.data.paymentMethod,
-      note: parsed.data.note || null,
-    },
+  await prisma.$transaction(async (tx) => {
+    let remaining = parsed.data.amount;
+
+    // 1. Settle any remaining opening balance first
+    if (customer.openingBalance > 0) {
+      const unlinkedPaidAgg = await tx.customerPayment.aggregate({
+        where: {
+          userId: user.id,
+          customerId: customer.id,
+          orderId: null,
+          deletedAt: null,
+        },
+        _sum: { amount: true },
+      });
+      const alreadyPaidOpening = unlinkedPaidAgg._sum.amount ?? 0;
+      const openingDue = Math.max(
+        0,
+        customer.openingBalance - alreadyPaidOpening
+      );
+
+      if (openingDue > 0 && remaining > 0) {
+        const allocOpening = Math.min(remaining, openingDue);
+        await tx.customerPayment.create({
+          data: {
+            userId: user.id,
+            customerId: customer.id,
+            orderId: null,
+            date: parsed.data.date,
+            amount: allocOpening,
+            paymentMethod: parsed.data.paymentMethod,
+            note: parsed.data.note || "Opening balance payment",
+          },
+        });
+        remaining -= allocOpening;
+      }
+    }
+
+    // 2. Automatically allocate remaining payment to oldest UNPAID / PARTIAL orders
+    if (remaining > 0) {
+      const openOrders = await tx.order.findMany({
+        where: {
+          userId: user.id,
+          customerId: customer.id,
+          deletedAt: null,
+          status: { in: ["UNPAID", "PARTIAL"] },
+        },
+        orderBy: [{ orderDate: "asc" }, { createdAt: "asc" }],
+      });
+
+      for (const ord of openOrders) {
+        if (remaining <= 0) break;
+        const orderDue = Math.max(0, ord.totalAmount - ord.paidAmount);
+        if (orderDue <= 0) continue;
+
+        const alloc = Math.min(remaining, orderDue);
+        const newPaid = ord.paidAmount + alloc;
+        const newStatus = newPaid >= ord.totalAmount ? "PAID" : "PARTIAL";
+
+        await tx.customerPayment.create({
+          data: {
+            userId: user.id,
+            customerId: customer.id,
+            orderId: ord.id,
+            date: parsed.data.date,
+            amount: alloc,
+            paymentMethod: parsed.data.paymentMethod,
+            note:
+              parsed.data.note ||
+              `Credit settlement (#${ord.id.slice(-6).toUpperCase()})`,
+          },
+        });
+
+        await tx.order.update({
+          where: { id: ord.id },
+          data: {
+            paidAmount: newPaid,
+            status: newStatus,
+            paymentMethod: ord.paymentMethod ?? parsed.data.paymentMethod,
+            paidDate: parsed.data.date,
+          },
+        });
+
+        remaining -= alloc;
+      }
+    }
+
+    // 3. Record any excess amount as unlinked credit payment
+    if (remaining > 0) {
+      await tx.customerPayment.create({
+        data: {
+          userId: user.id,
+          customerId: customer.id,
+          orderId: null,
+          date: parsed.data.date,
+          amount: remaining,
+          paymentMethod: parsed.data.paymentMethod,
+          note: parsed.data.note || null,
+        },
+      });
+    }
   });
 
   revalidatePath("/customers");
