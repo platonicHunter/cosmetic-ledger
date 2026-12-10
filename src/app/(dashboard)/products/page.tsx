@@ -3,8 +3,8 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getTodayYangonISO } from "@/lib/date";
 import ProductsClient, {
-  type ProductSummary,
-  type StockMovementLog,
+  type ProductRow,
+  type StockMovementRow,
 } from "@/components/products/ProductsClient";
 
 export default async function ProductsPage() {
@@ -21,10 +21,24 @@ export default async function ProductsPage() {
     recentStockIns,
     recentAdjustments,
   ] = await Promise.all([
-    prisma.product.findMany({
+   prisma.product.findMany({
       where: { userId: user.id },
       orderBy: { createdAt: "desc" },
-      include: { category: { select: { id: true, name: true } } },
+      include: {
+        category: { select: { id: true, name: true } },
+        _count: {
+          select: {
+            orderItems: { where: { order: { deletedAt: null } } },
+            stockIns: { where: { deletedAt: null } },
+            adjustments: {
+              where: {
+                deletedAt: null,
+                reason: { not: "OPENING_STOCK" },
+              },
+            },
+          },
+        },
+      },
     }),
     prisma.productCategory.findMany({
       where: { isActive: true },
@@ -34,7 +48,7 @@ export default async function ProductsPage() {
     prisma.supplier.findMany({
       where: { userId: user.id, isArchived: false },
       orderBy: { name: "asc" },
-      select: { id: true, name: true, phone: true },
+      select: { id: true, name: true },
     }),
     prisma.stockIn.groupBy({
       by: ["productId"],
@@ -54,7 +68,7 @@ export default async function ProductsPage() {
     prisma.stockIn.findMany({
       where: { userId: user.id, deletedAt: null },
       orderBy: [{ date: "desc" }, { createdAt: "desc" }],
-      take: 25,
+      take: 40,
       include: {
         product: { select: { name: true, unit: true } },
         supplier: { select: { name: true } },
@@ -63,7 +77,7 @@ export default async function ProductsPage() {
     prisma.stockAdjustment.findMany({
       where: { userId: user.id, deletedAt: null },
       orderBy: [{ date: "desc" }, { createdAt: "desc" }],
-      take: 25,
+      take: 40,
       include: {
         product: { select: { name: true, unit: true } },
       },
@@ -97,37 +111,63 @@ export default async function ProductsPage() {
       (soldMap.get(p.id) ?? 0),
   }));
 
-  const recentLogs: StockMovementLog[] = [
+    const linkedCount =
+      p._count.orderItems + p._count.stockIns + p._count.adjustments;
+
+    return {
+      id: p.id,
+      name: p.name,
+      categoryId: p.categoryId,
+      categoryName: p.category?.name ?? null,
+      unit: p.unit || "pcs",
+      defaultCostPrice: p.defaultCostPrice,
+      defaultSellPrice: p.defaultSellPrice,
+      minStock: p.minStock,
+      isArchived: p.isArchived,
+      currentStock,
+      linkedCount,
+    };
+  });
+
+  const movements: StockMovementRow[] = [
     ...recentStockIns.map((si) => ({
       id: si.id,
       kind: "STOCK_IN" as const,
       date: si.date,
+      createdAt: si.createdAt.toISOString(),
       productName: si.product.name,
       unit: si.product.unit,
       quantity: si.quantity,
-      unitCost: si.unitCost,
-      totalCost: si.totalCost,
+      reason: "STOCK_IN",
       supplierName: si.supplier.name,
+      unitCost: si.unitCost,
       note: si.note,
     })),
     ...recentAdjustments.map((adj) => ({
       id: adj.id,
       kind: "ADJUSTMENT" as const,
       date: adj.date,
+      createdAt: adj.createdAt.toISOString(),
       productName: adj.product.name,
       unit: adj.product.unit,
       quantity: adj.quantity,
       reason: adj.reason,
+      supplierName: null,
+      unitCost: null,
       note: adj.note,
     })),
-  ].sort((a, b) => b.date.localeCompare(a.date));
+  ].sort((a, b) =>
+    a.date === b.date
+      ? b.createdAt.localeCompare(a.createdAt)
+      : b.date.localeCompare(a.date)
+  );
 
   return (
     <ProductsClient
-      products={summaries}
+      products={productRows}
       categories={categories}
       suppliers={suppliers}
-      recentLogs={recentLogs}
+      movements={movements}
       todayISO={getTodayYangonISO()}
     />
   );

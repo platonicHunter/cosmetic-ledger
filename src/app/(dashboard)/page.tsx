@@ -113,6 +113,7 @@ export default async function DashboardHomePage() {
     monthOrders,
     monthPayments,
     monthExpenses,
+    monthWriteOffs,
     products,
     stockInSums,
     adjustmentSums,
@@ -473,7 +474,7 @@ export default async function DashboardHomePage() {
               Monthly Collections &amp; Credit
             </h2>
             <Link
-              href="/sales"
+              href="/cashbook"
               className="text-xs font-semibold text-rose-300 hover:text-rose-200 inline-flex items-center gap-1"
             >
               All Sales <ArrowUpRight className="w-3.5 h-3.5" />

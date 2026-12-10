@@ -1,8 +1,3 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Get a free hosted Postgres database in seconds: `npx create-db`
-
 generator client {
   provider = "prisma-client"
   output   = "../src/generated/prisma"
@@ -22,12 +17,6 @@ enum PaymentMethod {
   KPAY
   WAVEPAY
   AYAPAY
-}
-
-enum PaymentStatus {
-  UNPAID
-  PARTIAL
-  PAID
 }
 
 enum AdjustmentReason {
@@ -52,14 +41,14 @@ model User {
   billingNote  String?
   createdAt    DateTime @default(now())
 
-  suppliers        Supplier[]
   products         Product[]
+  suppliers        Supplier[]
   stockIns         StockIn[]
-  supplierPayments SupplierPayment[]
   stockAdjustments StockAdjustment[]
   customers        Customer[]
   orders           Order[]
   customerPayments CustomerPayment[]
+  supplierPayments SupplierPayment[]
   expenses         Expense[]
 }
 
@@ -112,14 +101,32 @@ model Product {
   @@index([categoryId])
 }
 
+model Supplier {
+  id             String   @id @default(cuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name           String
+  phone          String?
+  openingBalance Int      @default(0)
+  note           String?
+  isArchived     Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  stockIns StockIn[]
+  payments SupplierPayment[]
+
+  @@unique([userId, name])
+  @@index([userId])
+}
+
 model StockIn {
   id         String    @id @default(cuid())
   userId     String
   user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   supplierId String
-  supplier   Supplier  @relation(fields: [supplierId], references: [id])
+  supplier   Supplier  @relation(fields: [supplierId], references: [id], onDelete: Cascade)
   productId  String
-  product    Product   @relation(fields: [productId], references: [id])
+  product    Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
   date       String
   quantity   Int
   unitCost   Int
@@ -133,29 +140,12 @@ model StockIn {
   @@index([productId])
 }
 
-model SupplierPayment {
-  id            String        @id @default(cuid())
-  userId        String
-  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  supplierId    String
-  supplier      Supplier      @relation(fields: [supplierId], references: [id])
-  date          String
-  amount        Int
-  paymentMethod PaymentMethod
-  note          String?
-  deletedAt     DateTime?
-  createdAt     DateTime      @default(now())
-
-  @@index([userId, supplierId])
-  @@index([userId, date])
-}
-
 model StockAdjustment {
   id        String           @id @default(cuid())
   userId    String
   user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   productId String
-  product   Product          @relation(fields: [productId], references: [id])
+  product   Product          @relation(fields: [productId], references: [id], onDelete: Cascade)
   date      String
   quantity  Int
   reason    AdjustmentReason
@@ -163,7 +153,8 @@ model StockAdjustment {
   deletedAt DateTime?
   createdAt DateTime         @default(now())
 
-  @@index([userId, productId])
+  @@index([userId, date])
+  @@index([productId])
 }
 
 model Customer {
@@ -215,7 +206,7 @@ model OrderItem {
   orderId   String
   order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
   productId String
-  product   Product @relation(fields: [productId], references: [id])
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
   quantity  Int
   unitCost  Int
   unitPrice Int
@@ -230,9 +221,9 @@ model CustomerPayment {
   userId        String
   user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   customerId    String
-  customer      Customer      @relation(fields: [customerId], references: [id])
+  customer      Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
   orderId       String?
-  order         Order?        @relation(fields: [orderId], references: [id])
+  order         Order?        @relation(fields: [orderId], references: [id], onDelete: SetNull)
   date          String
   amount        Int
   paymentMethod PaymentMethod
@@ -240,8 +231,26 @@ model CustomerPayment {
   deletedAt     DateTime?
   createdAt     DateTime      @default(now())
 
-  @@index([userId, customerId])
   @@index([userId, date])
+  @@index([customerId])
+  @@index([orderId])
+}
+
+model SupplierPayment {
+  id            String        @id @default(cuid())
+  userId        String
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  supplierId    String
+  supplier      Supplier      @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  date          String
+  amount        Int
+  paymentMethod PaymentMethod
+  note          String?
+  deletedAt     DateTime?
+  createdAt     DateTime      @default(now())
+
+  @@index([userId, date])
+  @@index([supplierId])
 }
 
 model Expense {

@@ -6,6 +6,7 @@ import {
   createProductAction,
   updateProductAction,
   toggleArchiveProductAction,
+  deleteProductAction,
   createStockInAction,
   deleteStockInAction,
   createStockAdjustmentAction,
@@ -18,75 +19,69 @@ import {
   ADJUSTMENT_REASONS,
   PRODUCT_UNITS,
   formatMMK,
-  type AdjustmentReasonValue,
+  ADJUSTMENT_REASONS,
+  PRODUCT_UNITS,
 } from "@/lib/constants";
 import { formatDateShort } from "@/lib/date";
 import {
   Package,
   Plus,
-  ArrowDownToLine,
-  SlidersHorizontal,
   Search,
-  AlertTriangle,
+  SlidersHorizontal,
+  ArrowDownToLine,
   Pencil,
   Archive,
   RotateCcw,
   Trash2,
-  Loader2,
   TrendingUp,
   Calendar,
 } from "lucide-react";
 
-export type CategoryOption = {
-  id: string;
-  name: string;
-};
-
-export type ProductSummary = {
+export type ProductRow = {
   id: string;
   name: string;
   unit: string;
   categoryId: string | null;
   categoryName: string | null;
+  unit: string;
   defaultCostPrice: number;
   defaultSellPrice: number;
   minStock: number;
   isArchived: boolean;
   createdAt: string;
   currentStock: number;
+  linkedCount?: number;
 };
 
-export type StockMovementLog = {
+export type StockMovementRow = {
   id: string;
   kind: "STOCK_IN" | "ADJUSTMENT";
   date: string;
+  createdAt: string;
   productName: string;
   unit: string;
   quantity: number;
-  unitCost?: number;
-  totalCost?: number;
-  supplierName?: string;
-  reason?: string;
-  note?: string | null;
+  reason: string;
+  supplierName: string | null;
+  unitCost: number | null;
+  note: string | null;
 };
 
-type SupplierOption = {
-  id: string;
-  name: string;
-  phone?: string | null;
-};
+type CategoryOption = { id: string; name: string };
+type SupplierOption = { id: string; name: string };
+type AdjustmentReasonValue = (typeof ADJUSTMENT_REASONS)[number]["value"];
 
 export default function ProductsClient({
   products,
   categories,
   suppliers,
-  recentLogs,
+  movements,
   todayISO,
 }: {
-  products: ProductSummary[];
+  products: ProductRow[];
   categories: CategoryOption[];
   suppliers: SupplierOption[];
-  recentLogs: StockMovementLog[];
+  movements: StockMovementRow[];
   todayISO: string;
 }) {
   const [search, setSearch] = useState("");
@@ -111,18 +106,30 @@ export default function ProductsClient({
   const [pMinStock, setPMinStock] = useState("2");
   const [pOpeningStock, setPOpeningStock] = useState("0");
 
-  // Stock-In Drawer
+  // Edit Product Drawer
+  const [editTarget, setEditTarget] = useState<ProductRow | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editCategoryId, setEditCategoryId] = useState("");
+  const [editUnit, setEditUnit] = useState("pcs");
+  const [editCost, setEditCost] = useState("");
+  const [editSell, setEditSell] = useState("");
+  const [editMinStock, setEditMinStock] = useState("2");
+
+  // Delete Confirmation Drawer (for unlinked archived products)
+  const [deleteTarget, setDeleteTarget] = useState<ProductRow | null>(null);
+
+  // Stock In Drawer
   const [stockInOpen, setStockInOpen] = useState(false);
-  const [siProductId, setSiProductId] = useState("");
   const [siSupplierId, setSiSupplierId] = useState("");
+  const [siProductId, setSiProductId] = useState("");
   const [siDate, setSiDate] = useState(todayISO);
   const [siQty, setSiQty] = useState("1");
-  const [siCost, setSiCost] = useState("");
+  const [siUnitCost, setSiUnitCost] = useState("");
   const [siNote, setSiNote] = useState("");
   const [siUpdateCost, setSiUpdateCost] = useState(true);
 
-  // Adjustment Drawer
-  const [adjustOpen, setAdjustOpen] = useState(false);
+  // Adjust Stock Drawer
+  const [adjOpen, setAdjOpen] = useState(false);
   const [adjProductId, setAdjProductId] = useState("");
   const [adjDate, setAdjDate] = useState(todayISO);
   const [adjReason, setAdjReason] = useState<AdjustmentReasonValue>("DAMAGED");
@@ -130,6 +137,14 @@ export default function ProductsClient({
   const [adjNote, setAdjNote] = useState("");
 
   const activeProducts = products.filter((p) => !p.isArchived);
+  const totalUnits = activeProducts.reduce(
+    (s, p) => s + Math.max(0, p.currentStock),
+    0
+  );
+  const totalValuation = activeProducts.reduce(
+    (s, p) => s + Math.max(0, p.currentStock) * p.defaultCostPrice,
+    0
+  );
   const lowStockCount = activeProducts.filter(
     (p) => p.currentStock <= p.minStock,
   ).length;
@@ -143,18 +158,19 @@ export default function ProductsClient({
   );
 
   const visibleProducts = products.filter((p) => {
-    if (filter === "ACTIVE" && p.isArchived) return false;
-    if (filter === "LOW_STOCK" && (p.isArchived || p.currentStock > p.minStock))
-      return false;
-    if (filter === "ARCHIVED" && !p.isArchived) return false;
-    if (categoryFilter === "UNCATEGORIZED" && p.categoryId) return false;
-    if (
-      categoryFilter !== "ALL" &&
-      categoryFilter !== "UNCATEGORIZED" &&
-      p.categoryId !== categoryFilter
-    ) {
-      return false;
+    if (statusFilter === "ARCHIVED") {
+      if (!p.isArchived) return false;
+    } else {
+      if (p.isArchived) return false;
+      if (statusFilter === "LOW" && p.currentStock > p.minStock) return false;
     }
+
+    if (categoryFilter === "UNCATEGORIZED") {
+      if (p.categoryId !== null) return false;
+    } else if (categoryFilter !== "ALL") {
+      if (p.categoryId !== categoryFilter) return false;
+    }
+
     if (search.trim()) {
       const q = search.trim().toLowerCase();
       return (
@@ -165,7 +181,7 @@ export default function ProductsClient({
     return true;
   });
 
-  const productOptions = activeProducts.map((p) => ({
+  const activeProductOptions = activeProducts.map((p) => ({
     id: p.id,
     label: p.name,
     sublabel: p.categoryName || `Cost: ${formatMMK(p.defaultCostPrice)}`,
@@ -175,7 +191,6 @@ export default function ProductsClient({
   const supplierOptions = suppliers.map((s) => ({
     id: s.id,
     label: s.name,
-    sublabel: s.phone || undefined,
   }));
 
   const selectedSiProduct = activeProducts.find((p) => p.id === siProductId);
@@ -258,7 +273,28 @@ export default function ProductsClient({
     });
   }
 
-  function handleSaveStockIn(e: React.FormEvent) {
+  function handleUpdateProduct(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editTarget) return;
+    startTransition(async () => {
+      const res = await updateProductAction(editTarget.id, {
+        name: editName,
+        categoryId: editCategoryId || undefined,
+        unit: editUnit,
+        defaultCostPrice: Number(editCost),
+        defaultSellPrice: Number(editSell),
+        minStock: Number(editMinStock || 0),
+      });
+      if (res?.error) {
+        toast.error(res.error);
+      } else {
+        setEditTarget(null);
+        toast.success("Product updated");
+      }
+    });
+  }
+
+  function handleStockIn(e: React.FormEvent) {
     e.preventDefault();
     startTransition(async () => {
       const res = await createStockInAction({
@@ -266,7 +302,7 @@ export default function ProductsClient({
         productId: siProductId,
         date: siDate,
         quantity: Number(siQty),
-        unitCost: Number(siCost),
+        unitCost: Number(siUnitCost),
         note: siNote,
         updateDefaultCost: siUpdateCost,
       });
@@ -279,14 +315,14 @@ export default function ProductsClient({
     });
   }
 
-  function handleSaveAdjustment(e: React.FormEvent) {
+  function handleAdjustment(e: React.FormEvent) {
     e.preventDefault();
     startTransition(async () => {
       const res = await createStockAdjustmentAction({
         productId: adjProductId,
         date: adjDate,
-        reason: adjReason,
         quantity: Number(adjQty),
+        reason: adjReason,
         note: adjNote,
       });
       if (res?.error) {
@@ -300,7 +336,7 @@ export default function ProductsClient({
 
   return (
     <div className="max-w-5xl mx-auto space-y-6">
-      {/* Header & Quick Actions */}
+      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-fade-up">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-white">
@@ -314,8 +350,15 @@ export default function ProductsClient({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => openAdjust()}
-            className="px-3.5 py-2.5 text-xs font-semibold bg-[#171B2B] hover:bg-[#1F253B] text-slate-200 border border-[#2C334D] hover:border-slate-400 rounded-2xl inline-flex items-center gap-1.5 transition-all"
+            onClick={() => {
+              setAdjProductId(activeProducts[0]?.id ?? "");
+              setAdjDate(todayISO);
+              setAdjReason("DAMAGED");
+              setAdjQty("1");
+              setAdjNote("");
+              setAdjOpen(true);
+            }}
+            className="px-3.5 py-2.5 text-xs font-semibold bg-[#171B2B] hover:bg-[#1F253B] text-slate-200 border border-[#2C334D] rounded-2xl inline-flex items-center gap-1.5 transition-all"
           >
             <SlidersHorizontal className="w-3.5 h-3.5 text-amber-400" />
             <span>Adjust Stock</span>
@@ -323,8 +366,19 @@ export default function ProductsClient({
 
           <button
             type="button"
-            onClick={() => openStockIn()}
-            className="px-3.5 py-2.5 text-xs font-semibold bg-[#171B2B] hover:bg-[#1F253B] text-emerald-300 border border-[#2C334D] hover:border-emerald-500/50 rounded-2xl inline-flex items-center gap-1.5 transition-all"
+            onClick={() => {
+              const firstProd = activeProducts[0];
+              setSiSupplierId(suppliers[0]?.id ?? "");
+              setSiProductId(firstProd?.id ?? "");
+              setSiUnitCost(
+                firstProd ? String(firstProd.defaultCostPrice) : ""
+              );
+              setSiDate(todayISO);
+              setSiQty("1");
+              setSiNote("");
+              setStockInOpen(true);
+            }}
+            className="px-3.5 py-2.5 text-xs font-semibold bg-[#171B2B] hover:bg-[#1F253B] text-emerald-300 border border-emerald-500/35 rounded-2xl inline-flex items-center gap-1.5 transition-all"
           >
             <ArrowDownToLine className="w-3.5 h-3.5 text-emerald-400" />
             <span>Stock In</span>
@@ -341,15 +395,15 @@ export default function ProductsClient({
         </div>
       </div>
 
-      {/* KPI Strip */}
-      <div className="grid grid-cols-3 gap-3.5 animate-fade-up delay-75">
+      {/* Top 3 KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 animate-fade-up delay-75">
         <div className="bg-[#171B2B] border border-[#2C334D] rounded-2xl p-4 flex items-center gap-3.5">
           <div className="p-2.5 rounded-xl bg-[#0F121D] border border-[#282F47] text-rose-400 hidden sm:block">
             <Package className="w-5 h-5" />
           </div>
           <div>
             <p className="text-xs text-slate-400">Active Products</p>
-            <p className="text-lg sm:text-xl font-bold text-white mt-0.5">
+            <p className="text-xl font-bold text-white mt-0.5">
               {activeProducts.length}{" "}
               <span className="text-xs font-normal text-slate-400">
                 ({totalStockUnits} items)
@@ -359,13 +413,13 @@ export default function ProductsClient({
         </div>
 
         <div className="bg-[#171B2B] border border-[#2C334D] rounded-2xl p-4 flex items-center gap-3.5">
-          <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-400 hidden sm:block">
+          <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-400">
             <TrendingUp className="w-5 h-5" />
           </div>
           <div>
             <p className="text-xs text-slate-400">Stock Valuation</p>
-            <p className="font-mono text-base sm:text-lg font-bold text-emerald-300 mt-0.5">
-              {formatMMK(totalStockValue)}
+            <p className="font-mono text-xl font-bold text-emerald-300 mt-0.5">
+              {formatMMK(totalValuation)}
             </p>
           </div>
         </div>
@@ -374,24 +428,20 @@ export default function ProductsClient({
           type="button"
           onClick={() => {
             setTab("CATALOG");
-            setFilter(filter === "LOW_STOCK" ? "ACTIVE" : "LOW_STOCK");
+            setStatusFilter(statusFilter === "LOW" ? "ACTIVE" : "LOW");
           }}
           className={`text-left bg-[#171B2B] border rounded-2xl p-4 flex items-center gap-3.5 transition-all ${
-            lowStockCount > 0
-              ? "border-amber-500/50 hover:bg-[#1E2235]"
-              : "border-[#2C334D]"
+            statusFilter === "LOW"
+              ? "border-amber-400 bg-[#1E2336]"
+              : "border-[#2C334D] hover:border-amber-500/45"
           }`}
         >
-          <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-400 hidden sm:block">
+          <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-400">
             <AlertTriangle className="w-5 h-5" />
           </div>
           <div>
             <p className="text-xs text-slate-400">Low Stock Alerts</p>
-            <p
-              className={`text-lg sm:text-xl font-bold mt-0.5 ${
-                lowStockCount > 0 ? "text-amber-400" : "text-slate-200"
-              }`}
-            >
+            <p className="text-xl font-bold text-amber-300 mt-0.5">
               {lowStockCount}
             </p>
           </div>
@@ -437,15 +487,31 @@ export default function ProductsClient({
                 className="w-full pl-9 pr-3 py-2 bg-[#171B2B] border border-[#2C334D] rounded-xl text-xs sm:text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-rose-500"
               />
             </div>
+          )}
+        </div>
 
-            {(["ACTIVE", "LOW_STOCK", "ARCHIVED"] as const).map((f) => (
+        {/* Category Filter Pills */}
+        {tab === "CATALOG" && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setCategoryFilter("ALL")}
+              className={`px-3 py-1 rounded-full text-xs font-semibold border transition-all ${
+                categoryFilter === "ALL"
+                  ? "bg-indigo-500/20 text-indigo-200 border-indigo-500/45"
+                  : "bg-[#171B2B] text-slate-400 border-[#2C334D] hover:text-slate-200"
+              }`}
+            >
+              All Categories
+            </button>
+            {categories.map((cat) => (
               <button
-                key={f}
+                key={cat.id}
                 type="button"
-                onClick={() => setFilter(f)}
-                className={`px-3 py-2 rounded-xl text-xs font-semibold border transition-all ${
-                  filter === f
-                    ? "bg-rose-500/20 text-rose-300 border-rose-500/45"
+                onClick={() => setCategoryFilter(cat.id)}
+                className={`px-3 py-1 rounded-full text-xs font-semibold border transition-all ${
+                  categoryFilter === cat.id
+                    ? "bg-indigo-500/20 text-indigo-200 border-indigo-500/45"
                     : "bg-[#171B2B] text-slate-400 border-[#2C334D] hover:text-slate-200"
                 }`}
               >
@@ -456,57 +522,24 @@ export default function ProductsClient({
                     : "Archived"}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => setCategoryFilter("UNCATEGORIZED")}
+              className={`px-3 py-1 rounded-full text-xs font-semibold border transition-all ${
+                categoryFilter === "UNCATEGORIZED"
+                  ? "bg-indigo-500/20 text-indigo-200 border-indigo-500/45"
+                  : "bg-[#171B2B] text-slate-400 border-[#2C334D] hover:text-slate-200"
+              }`}
+            >
+              Uncategorized
+            </button>
           </div>
         )}
       </div>
 
-      {/* Category Filter Strip */}
-      {tab === "CATALOG" && categories.length > 0 && (
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 animate-fade-up delay-150">
-          <button
-            type="button"
-            onClick={() => setCategoryFilter("ALL")}
-            className={`px-3 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap transition-all ${
-              categoryFilter === "ALL"
-                ? "bg-indigo-500/20 text-indigo-300 border-indigo-500/45"
-                : "bg-[#171B2B] text-slate-400 border-[#2C334D] hover:text-slate-200"
-            }`}
-          >
-            All Categories
-          </button>
-
-          {categories.map((cat) => (
-            <button
-              key={cat.id}
-              type="button"
-              onClick={() => setCategoryFilter(cat.id)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap transition-all ${
-                categoryFilter === cat.id
-                  ? "bg-indigo-500/20 text-indigo-300 border-indigo-500/45"
-                  : "bg-[#171B2B] text-slate-400 border-[#2C334D] hover:text-slate-200"
-              }`}
-            >
-              {cat.name}
-            </button>
-          ))}
-
-          <button
-            type="button"
-            onClick={() => setCategoryFilter("UNCATEGORIZED")}
-            className={`px-3 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap transition-all ${
-              categoryFilter === "UNCATEGORIZED"
-                ? "bg-indigo-500/20 text-indigo-300 border-indigo-500/45"
-                : "bg-[#171B2B] text-slate-400 border-[#2C334D] hover:text-slate-200"
-            }`}
-          >
-            Uncategorized
-          </button>
-        </div>
-      )}
-
-      {/* TAB 1: Product Cards */}
-      {tab === "CATALOG" && (
-        <div className="space-y-3 animate-fade-up delay-225">
+      {/* Content Area */}
+      {tab === "CATALOG" ? (
+        <div className="space-y-2.5 animate-fade-up delay-225">
           {visibleProducts.length === 0 ? (
             <div className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-8 text-center">
               <p className="text-sm text-slate-400">
@@ -515,15 +548,16 @@ export default function ProductsClient({
             </div>
           ) : (
             visibleProducts.map((p) => {
-              const isLow = !p.isArchived && p.currentStock <= p.minStock;
-              const unitProfit = p.defaultSellPrice - p.defaultCostPrice;
+              const margin = p.defaultSellPrice - p.defaultCostPrice;
+              const linkedCount = p.linkedCount ?? 0;
+              const canPermanentDelete = p.isArchived && linkedCount === 0;
 
               return (
                 <div
                   key={p.id}
-                  className="bg-[#171B2B] hover:bg-[#1C2134] border border-[#2C334D] hover:border-rose-500/50 rounded-3xl p-4 sm:p-5 transition-all duration-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                  className="bg-[#171B2B] hover:bg-[#1C2134] border border-[#2C334D] rounded-2xl p-4 flex items-center justify-between gap-3 transition-all"
                 >
-                  <div className="space-y-1.5">
+                  <div className="space-y-1.5 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="font-bold text-base text-white">
                         {p.name}
@@ -534,7 +568,7 @@ export default function ProductsClient({
                         </span>
                       )}
                       <span
-                        className={`font-mono text-xs font-bold px-2.5 py-0.5 rounded-full border ${
+                        className={`font-mono text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
                           p.currentStock <= 0
                             ? "bg-rose-500/15 text-rose-300 border-rose-500/40"
                             : isLow
@@ -577,33 +611,14 @@ export default function ProductsClient({
                               : "text-rose-400"
                           }`}
                         >
-                          {unitProfit >= 0 ? "+" : ""}
-                          {formatMMK(unitProfit)}
+                          {margin >= 0 ? "+" : ""}
+                          {formatMMK(margin)}
                         </strong>
                       </span>
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 self-end sm:self-auto">
-                    {!p.isArchived && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => openStockIn(p.id)}
-                          className="px-3 py-1.5 text-xs font-semibold rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/35 transition-colors"
-                        >
-                          + Stock In
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openAdjust(p.id)}
-                          className="px-3 py-1.5 text-xs font-semibold rounded-xl bg-[#0F121D] hover:bg-[#232940] text-slate-300 border border-[#2C334D] transition-colors"
-                        >
-                          Adjust
-                        </button>
-                      </>
-                    )}
-
+                  <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
                       onClick={() => openEditProduct(p)}
@@ -639,46 +654,73 @@ export default function ProductsClient({
                         <Archive className="w-3.5 h-3.5" />
                       )}
                     </button>
+
+                    {/* Permanent Delete Button (Visible only in Archived tab) */}
+                    {p.isArchived && (
+                      <button
+                        type="button"
+                        disabled={isPending}
+                        onClick={() => {
+                          if (!canPermanentDelete) {
+                            toast.error(
+                              `ဤပစ္စည်းတွင် ချိတ်ဆက်ထားသော မှတ်တမ်း (${linkedCount}) ခု ရှိနေသဖြင့် အပြီးဖျက်၍မရပါ`
+                            );
+                            return;
+                          }
+                          setDeleteTarget(p);
+                        }}
+                        className={`p-2 rounded-xl border transition-colors ${
+                          canPermanentDelete
+                            ? "bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border-rose-500/40"
+                            : "bg-[#0F121D] text-slate-500 border-[#2C334D] opacity-50 cursor-not-allowed"
+                        }`}
+                        title={
+                          canPermanentDelete
+                            ? "Permanently Delete Unused Product"
+                            : `Cannot delete (${linkedCount} linked records)`
+                        }
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
               );
             })
           )}
         </div>
-      )}
-
-      {/* TAB 2: Recent Stock Movements */}
-      {tab === "HISTORY" && (
-        <div className="space-y-2.5 animate-fade-up">
-          {recentLogs.length === 0 ? (
+      ) : (
+        /* Stock Movements Tab */
+        <div className="space-y-2.5 animate-fade-up delay-225">
+          {movements.length === 0 ? (
             <div className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-8 text-center">
               <p className="text-sm text-slate-400">
-                No stock movements recorded yet.
+                No stock-in or adjustment movements recorded yet.
               </p>
             </div>
           ) : (
-            recentLogs.map((log) => (
+            movements.map((m) => (
               <div
-                key={`${log.kind}-${log.id}`}
+                key={`${m.kind}-${m.id}`}
                 className="bg-[#171B2B] border border-[#2C334D] rounded-2xl p-4 flex items-center justify-between gap-3"
               >
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span
-                      className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border ${
-                        log.kind === "STOCK_IN"
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${
+                        m.quantity >= 0
                           ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/35"
-                          : "bg-amber-500/15 text-amber-300 border-amber-500/35"
+                          : "bg-rose-500/15 text-rose-300 border-rose-500/35"
                       }`}
                     >
-                      {log.kind === "STOCK_IN" ? "STOCK IN" : log.reason}
+                      {m.reason}
                     </span>
-                    <span className="font-semibold text-sm text-white">
-                      {log.productName}
+                    <span className="font-bold text-sm text-white">
+                      {m.productName}
                     </span>
                     <span
                       className={`font-mono text-xs font-bold ${
-                        log.quantity >= 0 ? "text-emerald-400" : "text-rose-400"
+                        m.quantity >= 0 ? "text-emerald-300" : "text-rose-300"
                       }`}
                     >
                       {log.quantity >= 0 ? `+${log.quantity}` : log.quantity}{" "}
@@ -700,7 +742,7 @@ export default function ProductsClient({
                   type="button"
                   disabled={isPending}
                   onClick={() => {
-                    if (!confirm("Void this stock entry?")) return;
+                    if (!confirm("Void this stock movement record?")) return;
                     startTransition(async () => {
                       const res =
                         log.kind === "STOCK_IN"
@@ -721,7 +763,7 @@ export default function ProductsClient({
         </div>
       )}
 
-      {/* Drawer 1: Add / Edit Product */}
+      {/* New Product Drawer */}
       <BottomDrawer
         open={productDrawerOpen}
         onClose={() => setProductDrawerOpen(false)}
@@ -798,7 +840,7 @@ export default function ProductsClient({
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-3 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                 Cost Price / {pUnit || "unit"}
@@ -807,10 +849,9 @@ export default function ProductsClient({
                 type="number"
                 required
                 min={0}
-                placeholder="8500"
-                value={pCost}
-                onChange={(e) => setPCost(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl font-mono text-sm text-slate-100 focus:outline-none focus:border-rose-500"
+                value={editCost}
+                onChange={(e) => setEditCost(e.target.value)}
+                className="w-full px-3 py-2 bg-[#0E111B] border border-[#2B324B] rounded-xl font-mono text-sm text-slate-100"
               />
             </div>
 
@@ -822,26 +863,22 @@ export default function ProductsClient({
                 type="number"
                 required
                 min={0}
-                placeholder="12000"
-                value={pSell}
-                onChange={(e) => setPSell(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl font-mono text-sm text-slate-100 focus:outline-none focus:border-rose-500"
+                value={editSell}
+                onChange={(e) => setEditSell(e.target.value)}
+                className="w-full px-3 py-2 bg-[#0E111B] border border-[#2B324B] rounded-xl font-mono text-sm text-slate-100"
               />
             </div>
-          </div>
 
-          <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                 Low Stock Alert ({pUnit || "unit"})
               </label>
               <input
                 type="number"
-                required
                 min={0}
-                value={pMinStock}
-                onChange={(e) => setPMinStock(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl font-mono text-sm text-slate-100 focus:outline-none focus:border-rose-500"
+                value={editMinStock}
+                onChange={(e) => setEditMinStock(e.target.value)}
+                className="w-full px-3 py-2 bg-[#0E111B] border border-[#2B324B] rounded-xl font-mono text-sm text-slate-100"
               />
             </div>
 
@@ -866,33 +903,98 @@ export default function ProductsClient({
             disabled={isPending}
             className="w-full py-3 bg-linear-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 disabled:opacity-50 text-white font-semibold rounded-2xl border border-rose-400/30 transition-all"
           >
-            {editingProduct ? "Update Product" : "Save Product"}
+            Save Changes
           </button>
         </form>
       </BottomDrawer>
 
-      {/* Drawer 2: Record Supplier Stock-In */}
+      {/* Permanent Delete Unused Product Drawer */}
+      <BottomDrawer
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        title={deleteTarget ? `Delete Product — ${deleteTarget.name}` : ""}
+        subtitle="Only unused archived products with zero sales or stock history can be deleted"
+      >
+        {deleteTarget && (
+          <div className="space-y-4">
+            <div className="p-3.5 rounded-2xl bg-rose-500/15 border border-rose-500/40 text-xs text-rose-200 space-y-1">
+              <p className="font-bold text-rose-300">
+                Confirm Permanent Removal
+              </p>
+              <p>
+                <strong>{deleteTarget.name}</strong> has no sales, purchase, or
+                stock adjustment records linked to it and will be permanently
+                removed from your catalog.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="py-2.5 rounded-2xl bg-[#0E111B] text-slate-300 border border-[#2B324B] text-sm font-semibold"
+              >
+                Cancel
+              </button>
+
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={() => {
+                  startTransition(async () => {
+                    const res = await deleteProductAction(deleteTarget.id);
+                    if (res?.error) {
+                      toast.error(res.error);
+                    } else {
+                      toast.success(`Deleted "${deleteTarget.name}"`);
+                      setDeleteTarget(null);
+                    }
+                  });
+                }}
+                className="py-2.5 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-semibold"
+              >
+                Permanently Delete
+              </button>
+            </div>
+          </div>
+        )}
+      </BottomDrawer>
+
+      {/* Stock In Drawer */}
       <BottomDrawer
         open={stockInOpen}
         onClose={() => setStockInOpen(false)}
-        title="Record Stock In (Purchase)"
-        subtitle="Adds inventory stock and records supplier purchase balance"
+        title="Record Stock Purchase (Stock-In)"
       >
-        <form onSubmit={handleSaveStockIn} className="space-y-4">
-          <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-              Product
-            </label>
-            <EntityCombobox
-              options={productOptions}
-              value={siProductId}
-              onChange={(id) => {
-                setSiProductId(id);
-                const found = activeProducts.find((p) => p.id === id);
-                if (found) setSiCost(String(found.defaultCostPrice));
-              }}
-              placeholder="Select product..."
-            />
+        <form onSubmit={handleStockIn} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                Supplier
+              </label>
+              <EntityCombobox
+                options={supplierOptions}
+                value={siSupplierId}
+                onChange={setSiSupplierId}
+                placeholder="Select supplier..."
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                Product
+              </label>
+              <EntityCombobox
+                options={activeProductOptions}
+                value={siProductId}
+                onChange={(id) => {
+                  setSiProductId(id);
+                  const found = activeProducts.find((p) => p.id === id);
+                  if (found) setSiUnitCost(String(found.defaultCostPrice));
+                }}
+                placeholder="Select product..."
+              />
+            </div>
           </div>
 
           <div>
@@ -945,19 +1047,12 @@ export default function ProductsClient({
             </div>
           </div>
 
-          <div className="flex items-center justify-between px-3.5 py-2.5 rounded-2xl bg-[#0E111B] border border-[#2B324B] text-xs">
-            <span className="text-slate-400">Total Purchase Cost</span>
-            <span className="font-mono font-bold text-sm text-emerald-300">
-              {formatMMK((Number(siQty) || 0) * (Number(siCost) || 0))}
-            </span>
-          </div>
-
-          <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+          <label className="flex items-center gap-2 text-xs text-slate-300">
             <input
               type="checkbox"
               checked={siUpdateCost}
               onChange={(e) => setSiUpdateCost(e.target.checked)}
-              className="rounded border-[#2B324B] bg-[#0E111B] text-rose-600"
+              className="rounded border-slate-600"
             />
             <span>
               Update product&apos;s default cost price to this unit cost
@@ -966,40 +1061,35 @@ export default function ProductsClient({
 
           <input
             type="text"
-            placeholder="Optional note (e.g. Batch #12, Box of 24)"
+            placeholder="Note (optional)"
             value={siNote}
             onChange={(e) => setSiNote(e.target.value)}
-            className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100 focus:outline-none focus:border-rose-500"
+            className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
           />
 
           <button
             type="submit"
-            disabled={isPending || !siProductId || !siSupplierId}
-            className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold rounded-2xl transition-all"
+            disabled={isPending}
+            className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-2xl"
           >
-            {isPending ? (
-              <Loader2 className="w-4 h-4 animate-spin mx-auto" />
-            ) : (
-              "Confirm Stock In"
-            )}
+            Save Stock-In
           </button>
         </form>
       </BottomDrawer>
 
-      {/* Drawer 3: Stock Adjustment */}
+      {/* Adjust Stock Drawer */}
       <BottomDrawer
-        open={adjustOpen}
-        onClose={() => setAdjustOpen(false)}
-        title="Stock Adjustment"
-        subtitle="Log damaged, expired, self-use, gift, or return quantities"
+        open={adjOpen}
+        onClose={() => setAdjOpen(false)}
+        title="Adjust Stock Level"
       >
-        <form onSubmit={handleSaveAdjustment} className="space-y-4">
+        <form onSubmit={handleAdjustment} className="space-y-4">
           <div>
             <label className="block text-xs font-semibold text-slate-300 mb-1.5">
               Product
             </label>
             <EntityCombobox
-              options={productOptions}
+              options={activeProductOptions}
               value={adjProductId}
               onChange={setAdjProductId}
               placeholder="Select product..."
@@ -1053,7 +1143,7 @@ export default function ProductsClient({
             placeholder="Reason note (optional)"
             value={adjNote}
             onChange={(e) => setAdjNote(e.target.value)}
-            className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100 focus:outline-none focus:border-rose-500"
+            className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
           />
 
           <button

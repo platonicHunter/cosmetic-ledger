@@ -14,6 +14,8 @@ import {
   ShieldCheck,
   Tags,
   LogOut,
+  Landmark,
+  Users,
 } from "lucide-react";
 
 type Props = {
@@ -27,10 +29,10 @@ export default function AppShell({ user, children }: Props) {
   const navItems =
     user.role === "ADMIN"
       ? [
-          { href: "/", label: "Overview", icon: LayoutDashboard },
-          { href: "/admin/categories", label: "Categories", icon: Tags },
-          { href: "/admin/users", label: "Users & Billing", icon: ShieldCheck },
-        ]
+        { href: "/", label: "Overview", icon: LayoutDashboard },
+        { href: "/admin/categories", label: "Categories", icon: Tags },
+        { href: "/admin/users", label: "Users & Billing", icon: ShieldCheck },
+      ]
       : [
           { href: "/", label: "Dashboard", icon: LayoutDashboard },
           { href: "/sales", label: "Sales", icon: ShoppingBag },
@@ -77,11 +79,10 @@ export default function AppShell({ user, children }: Props) {
                   @{user.username}
                 </span>
                 <span
-                  className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md border ${
-                    user.role === "ADMIN"
+                  className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md border ${user.role === "ADMIN"
                       ? "bg-rose-500/15 text-rose-300 border-rose-500/35"
                       : "bg-indigo-500/15 text-indigo-300 border-indigo-500/35"
-                  }`}
+                    }`}
                 >
                   {user.role}
                 </span>
@@ -104,14 +105,13 @@ export default function AppShell({ user, children }: Props) {
                     active
                       ? "bg-linear-to-r from-rose-600/25 to-pink-600/15 text-white border-rose-500/50 shadow-sm shadow-rose-950/40"
                       : "border-transparent text-slate-400 hover:bg-[#191E30] hover:text-slate-100 hover:border-[#2C3450]"
-                  }`}
+                    }`}
                 >
                   <Icon
-                    className={`w-4 h-4 transition-transform duration-200 ${
-                      active
+                    className={`w-4 h-4 transition-transform duration-200 ${active
                         ? "text-rose-400"
                         : "text-slate-500 group-hover:text-rose-400 group-hover:scale-110"
-                    }`}
+                      }`}
                   />
                   <span>{item.label}</span>
                   {active && (
@@ -182,9 +182,8 @@ export default function AppShell({ user, children }: Props) {
 
       {/* Mobile Bottom Navigation */}
       <nav
-        className={`md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#111420]/95 backdrop-blur-xl border-t border-[#262C42] grid ${
-          mobileItems.length <= 3 ? "grid-cols-3" : "grid-cols-5"
-        } px-1 py-1.5`}
+        className={`md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#111420]/95 backdrop-blur-xl border-t border-[#262C42] grid ${mobileItems.length <= 3 ? "grid-cols-3" : "grid-cols-5"
+          } px-1 py-1.5`}
       >
         {mobileItems.map((item) => {
           const Icon = item.icon;
@@ -196,16 +195,14 @@ export default function AppShell({ user, children }: Props) {
             <Link
               key={item.href}
               href={item.href}
-              className={`flex flex-col items-center justify-center py-1 rounded-xl text-[11px] font-medium transition-all ${
-                active ? "text-white font-semibold" : "text-slate-400"
-              }`}
+              className={`flex flex-col items-center justify-center py-1 rounded-xl text-[11px] font-medium transition-all ${active ? "text-white font-semibold" : "text-slate-400"
+                }`}
             >
               <div
-                className={`p-1.5 rounded-xl mb-0.5 border transition-colors ${
-                  active
+                className={`p-1.5 rounded-xl mb-0.5 border transition-colors ${active
                     ? "bg-rose-500/20 text-rose-400 border-rose-500/40"
                     : "border-transparent"
-                }`}
+                  }`}
               >
                 <Icon className="w-4 h-4" />
               </div>

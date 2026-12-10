@@ -212,6 +212,7 @@ export async function createSaleAction(
   revalidatePath("/sales");
   revalidatePath("/customers");
   revalidatePath("/products");
+  revalidatePath("/cashbook");
   revalidatePath("/");
   return { success: true };
 }
@@ -239,6 +240,7 @@ export async function deleteSaleAction(orderId: string) {
   revalidatePath("/customers");
   revalidatePath(`/customers/${order.customerId}`);
   revalidatePath("/products");
+  revalidatePath("/cashbook");
   revalidatePath("/");
   return { success: true };
 }
