@@ -34,7 +34,7 @@ const productSchema = z.object({
 });
 
 export async function createProductAction(
-  input: z.infer<typeof productSchema>,
+  input: z.input<typeof productSchema>,
 ) {
   const user = await requireUser();
   const parsed = productSchema.safeParse(input);
@@ -87,7 +87,7 @@ export async function createProductAction(
 
 export async function updateProductAction(
   productId: string,
-  input: Omit<z.infer<typeof productSchema>, "openingStock" | "date">,
+  input: Omit<z.input<typeof productSchema>, "openingStock" | "date">,
 ) {
   const user = await requireUser();
   const parsed = productSchema
@@ -147,6 +147,60 @@ export async function toggleArchiveProductAction(productId: string) {
   return { success: true };
 }
 
+export async function deleteProductAction(productId: string) {
+  const user = await requireUser();
+  const product = await prisma.product.findFirst({
+    where: { id: productId, userId: user.id },
+    include: {
+      _count: {
+        select: {
+          orderItems: { where: { order: { deletedAt: null } } },
+          stockIns: { where: { deletedAt: null } },
+          adjustments: {
+            where: {
+              deletedAt: null,
+              reason: { not: "OPENING_STOCK" },
+            },
+          },
+        },
+      },
+    },
+  });
+
+  if (!product) {
+    return { error: "Product not found" };
+  }
+
+  if (!product.isArchived) {
+    return { error: "Archive this product first before deleting" };
+  }
+
+  const activeSales = product._count.orderItems;
+  const activeStockIns = product._count.stockIns;
+  const activeAdjustments = product._count.adjustments;
+
+  if (activeSales > 0 || activeStockIns > 0 || activeAdjustments > 0) {
+    const reasons: string[] = [];
+    if (activeSales > 0) reasons.push(`Sales (${activeSales})`);
+    if (activeStockIns > 0) reasons.push(`Stock-In (${activeStockIns})`);
+    if (activeAdjustments > 0)
+      reasons.push(`Stock Adjustment (${activeAdjustments})`);
+
+    return {
+      error: `ဖျက်၍မရသေးပါ — ${reasons.join(", ")} မှတ်တမ်းများ ရှိနေပါသည်။ Stock Movements သို့မဟုတ် Sales တွင် အရင် Void လုပ်ပါ။`,
+    };
+  }
+
+  await prisma.product.delete({
+    where: { id: productId },
+  });
+
+  revalidatePath("/products");
+  revalidatePath("/sales");
+  revalidatePath("/");
+  return { success: true };
+}
+
 const stockInSchema = z.object({
   supplierId: z.string().min(1, "Please select a supplier"),
   productId: z.string().min(1, "Please select a product"),
@@ -158,7 +212,7 @@ const stockInSchema = z.object({
 });
 
 export async function createStockInAction(
-  input: z.infer<typeof stockInSchema>,
+  input: z.input<typeof stockInSchema>,
 ) {
   const user = await requireUser();
   const parsed = stockInSchema.safeParse(input);
@@ -244,7 +298,7 @@ const adjustmentSchema = z.object({
 });
 
 export async function createStockAdjustmentAction(
-  input: z.infer<typeof adjustmentSchema>,
+  input: z.input<typeof adjustmentSchema>,
 ) {
   const user = await requireUser();
   const parsed = adjustmentSchema.safeParse(input);
@@ -290,60 +344,6 @@ export async function deleteStockAdjustmentAction(adjustmentId: string) {
   });
 
   revalidatePath("/products");
-  revalidatePath("/");
-  return { success: true };
-}
-
-export async function deleteProductAction(productId: string) {
-  const user = await requireUser();
-  const product = await prisma.product.findFirst({
-    where: { id: productId, userId: user.id },
-    include: {
-      _count: {
-        select: {
-          orderItems: { where: { order: { deletedAt: null } } },
-          stockIns: { where: { deletedAt: null } },
-          adjustments: {
-            where: {
-              deletedAt: null,
-              reason: { not: "OPENING_STOCK" },
-            },
-          },
-        },
-      },
-    },
-  });
-
-  if (!product) {
-    return { error: "Product not found" };
-  }
-
-  if (!product.isArchived) {
-    return { error: "Archive this product first before deleting" };
-  }
-
-  const activeSales = product._count.orderItems;
-  const activeStockIns = product._count.stockIns;
-  const activeAdjustments = product._count.adjustments;
-
-  if (activeSales > 0 || activeStockIns > 0 || activeAdjustments > 0) {
-    const reasons: string[] = [];
-    if (activeSales > 0) reasons.push(`Sales (${activeSales})`);
-    if (activeStockIns > 0) reasons.push(`Stock-In (${activeStockIns})`);
-    if (activeAdjustments > 0)
-      reasons.push(`Stock Adjustment (${activeAdjustments})`);
-
-    return {
-      error: `ဖျက်၍မရသေးပါ — ${reasons.join(", ")} မှတ်တမ်းများ ရှိနေပါသည်။ Stock Movements သို့မဟုတ် Sales တွင် အရင် Void လုပ်ပါ။`,
-    };
-  }
-
-  await prisma.product.delete({
-    where: { id: productId },
-  });
-
-  revalidatePath("/products");
-  revalidatePath("/sales");
   revalidatePath("/");
   return { success: true };
 }

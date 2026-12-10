@@ -15,6 +15,7 @@ import {
   LogOut,
   Landmark,
   Users,
+  Settings,
 } from "lucide-react";
 
 type Props = {
@@ -39,6 +40,8 @@ export default function AppShell({ user, children }: Props) {
           { href: "/products", label: "Products", icon: Package },
           { href: "/suppliers", label: "Suppliers", icon: Truck },
           { href: "/expenses", label: "Expenses", icon: Receipt },
+          { href: "/cashbook", label: "Cashbook", icon: Landmark },
+          { href: "/settings", label: "Settings", icon: Settings },
         ];
 
   const mobileItems = navItems.slice(0, 5);

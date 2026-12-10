@@ -105,7 +105,7 @@ export default async function DashboardHomePage() {
   }
 
   // =========================================================
-  // USER WORKSPACE DASHBOARD (14 matched queries)
+  // USER WORKSPACE DASHBOARD
   // =========================================================
   const todayISO = getTodayYangonISO();
   const monthPrefix = todayISO.slice(0, 7);
@@ -126,7 +126,6 @@ export default async function DashboardHomePage() {
     allStockInsForDue,
     allSupplierPayments,
   ] = await Promise.all([
-    // 0: monthOrders
     prisma.order.findMany({
       where: {
         userId: user.id,
@@ -138,7 +137,6 @@ export default async function DashboardHomePage() {
         _count: { select: { payments: { where: { deletedAt: null } } } },
       },
     }),
-    // 1: monthPayments
     prisma.customerPayment.findMany({
       where: {
         userId: user.id,
@@ -147,7 +145,6 @@ export default async function DashboardHomePage() {
       },
       select: { amount: true, paymentMethod: true },
     }),
-    // 2: monthExpenses
     prisma.expense.aggregate({
       where: {
         userId: user.id,
@@ -156,7 +153,6 @@ export default async function DashboardHomePage() {
       },
       _sum: { amount: true },
     }),
-    // 3: monthWriteOffs (Damaged & Expired inventory write-off losses)
     prisma.stockAdjustment.findMany({
       where: {
         userId: user.id,
@@ -168,35 +164,29 @@ export default async function DashboardHomePage() {
         product: { select: { defaultCostPrice: true } },
       },
     }),
-    // 4: products
     prisma.product.findMany({
       where: { userId: user.id, isArchived: false },
       select: { id: true, name: true, unit: true, minStock: true },
     }),
-    // 5: stockInSums
     prisma.stockIn.groupBy({
       by: ["productId"],
       where: { userId: user.id, deletedAt: null },
       _sum: { quantity: true },
     }),
-    // 6: adjustmentSums
     prisma.stockAdjustment.groupBy({
       by: ["productId"],
       where: { userId: user.id, deletedAt: null },
       _sum: { quantity: true },
     }),
-    // 7: soldSums
     prisma.orderItem.groupBy({
       by: ["productId"],
       where: { order: { userId: user.id, deletedAt: null } },
       _sum: { quantity: true },
     }),
-    // 8: customers
     prisma.customer.findMany({
       where: { userId: user.id, isArchived: false },
       select: { id: true, openingBalance: true },
     }),
-    // 9: allOrdersForDue
     prisma.order.findMany({
       where: { userId: user.id, deletedAt: null },
       select: {
@@ -206,24 +196,20 @@ export default async function DashboardHomePage() {
         _count: { select: { payments: { where: { deletedAt: null } } } },
       },
     }),
-    // 10: allCustomerPayments
     prisma.customerPayment.groupBy({
       by: ["customerId"],
       where: { userId: user.id, deletedAt: null },
       _sum: { amount: true },
     }),
-    // 11: suppliers
     prisma.supplier.findMany({
       where: { userId: user.id, isArchived: false },
       select: { id: true, openingBalance: true },
     }),
-    // 12: allStockInsForDue
     prisma.stockIn.groupBy({
       by: ["supplierId"],
       where: { userId: user.id, deletedAt: null },
       _sum: { totalCost: true },
     }),
-    // 13: allSupplierPayments
     prisma.supplierPayment.groupBy({
       by: ["supplierId"],
       where: { userId: user.id, deletedAt: null },
@@ -231,7 +217,7 @@ export default async function DashboardHomePage() {
     }),
   ]);
 
-  // Today metrics (Separated Paid vs Unpaid)
+  // Today metrics
   const todayOrders = monthOrders.filter((o) => o.orderDate === todayISO);
   const todaySales = todayOrders.reduce((s, o) => s + o.totalAmount, 0);
   const todayPaid = todayOrders.reduce((s, o) => s + o.paidAmount, 0);
@@ -246,7 +232,7 @@ export default async function DashboardHomePage() {
   );
   const todayProfit = todaySales - todayCost;
 
-  // Monthly metrics (Separated Paid vs Unpaid + Write-off Loss)
+  // Monthly metrics
   const monthRevenue = monthOrders.reduce((s, o) => s + o.totalAmount, 0);
   const monthPaid = monthOrders.reduce((s, o) => s + o.paidAmount, 0);
   const monthUnpaid = monthOrders.reduce(
@@ -317,7 +303,7 @@ export default async function DashboardHomePage() {
     .reduce((s, sp) => s + (sp._sum.amount ?? 0), 0);
   const totalSupplierPayable = Math.max(0, supOpening + supPurchased - supPaid);
 
-  // Low stock calculation with product unit
+  // Low stock calculation
   const inMap = new Map(
     stockInSums.map((s) => [s.productId, s._sum.quantity ?? 0]),
   );

@@ -198,3 +198,23 @@
     color: #f1f5f9;
   }
 }
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #receipt-voucher-printable,
+  #receipt-voucher-printable * {
+    visibility: visible;
+  }
+  #receipt-voucher-printable {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 100%;
+    max-width: 380px;
+    margin: 0 auto;
+    box-shadow: none !important;
+    border: none !important;
+  }
+}

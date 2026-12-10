@@ -8,6 +8,9 @@ import BottomDrawer from "@/components/shared/BottomDrawer";
 import DatePicker from "@/components/shared/DatePicker";
 import EntityCombobox from "@/components/shared/EntityCombobox";
 import PaymentMethodPicker from "@/components/shared/PaymentMethodPicker";
+import ReceiptVoucherModal, {
+  type ShopReceiptInfo,
+} from "@/components/sales/ReceiptVoucherModal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -30,6 +33,7 @@ import {
   AlertCircle,
   Wallet,
   CheckCircle2,
+  Receipt,
 } from "lucide-react";
 
 export type SellableProduct = {
@@ -83,12 +87,14 @@ type CartLine = {
 export default function SalesClient({
   orders,
   products,
-  customers,
+  customers = [],
+  shopInfo,
   todayISO,
 }: {
   orders: SaleOrderRow[];
   products: SellableProduct[];
-  customers: CustomerOption[];
+  customers?: CustomerOption[];
+  shopInfo?: ShopReceiptInfo;
   todayISO: string;
 }) {
   const [search, setSearch] = useState("");
@@ -99,6 +105,9 @@ export default function SalesClient({
     "ALL" | "PAID" | "PARTIAL" | "UNPAID"
   >("ALL");
   const [isPending, startTransition] = useTransition();
+
+  // Receipt Voucher Modal
+  const [voucherOrder, setVoucherOrder] = useState<SaleOrderRow | null>(null);
 
   // New Sale POS Drawer
   const [posOpen, setPosOpen] = useState(false);
@@ -117,7 +126,6 @@ export default function SalesClient({
 
   const currentMonth = todayISO.slice(0, 7);
 
-  // Filter by date & search first for accurate period KPI breakdown
   const dateAndSearchOrders = orders.filter((o) => {
     if (dateFilter === "TODAY" && o.orderDate !== todayISO) return false;
     if (dateFilter === "MONTH" && !o.orderDate.startsWith(currentMonth))
@@ -144,7 +152,6 @@ export default function SalesClient({
   );
   const periodProfit = dateAndSearchOrders.reduce((s, o) => s + o.profit, 0);
 
-  // Apply payment status filter for displayed list
   const filteredOrders = dateAndSearchOrders.filter((o) => {
     if (statusFilter !== "ALL" && o.status !== statusFilter) return false;
     return true;
@@ -217,7 +224,6 @@ export default function SalesClient({
     setLines((prev) => prev.filter((line) => line.key !== key));
   }
 
-  // Live Cart Calculations & Stock Aggregation
   const productMap = new Map(products.map((p) => [p.id, p]));
   const requestedByProduct = new Map<string, number>();
 
@@ -324,22 +330,22 @@ export default function SalesClient({
             Sales &amp; Profit Ledger
           </h1>
           <p className="text-sm text-slate-400 mt-0.5">
-            Track collected cash, unpaid credit dues, and realized profit per
-            order
+            Track collected cash, unpaid credit dues, and export customer
+            vouchers
           </p>
         </div>
 
         <Button
           type="button"
           onClick={openNewSale}
-          className="rounded-2xl bg-linear-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white border border-rose-400/30 shadow-lg shadow-rose-950/50 self-start sm:self-auto"
+          className="rounded-2xl bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white border border-rose-400/30 shadow-lg shadow-rose-950/50 self-start sm:self-auto"
         >
           <Plus className="w-4 h-4 mr-1.5" />
           New Sale
         </Button>
       </div>
 
-      {/* 4-Card Period Summary Strip (Paid vs Unpaid Separated) */}
+      {/* 4-Card Period Summary Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 animate-fade-up delay-75">
         <Card className="bg-[#171B2B] border-[#2C334D] rounded-2xl">
           <CardContent className="p-4">
@@ -550,8 +556,8 @@ export default function SalesClient({
                       )}
                     </div>
 
-                    <div className="flex items-center gap-2.5 self-end sm:self-auto">
-                      <div className="text-right">
+                    <div className="flex items-center gap-2 self-end sm:self-auto">
+                      <div className="text-right mr-1">
                         <p className="font-mono font-bold text-base text-white">
                           {formatMMK(order.totalAmount)}
                         </p>
@@ -573,6 +579,16 @@ export default function SalesClient({
                           </span>
                         </div>
                       </div>
+
+                      <button
+                        type="button"
+                        onClick={() => setVoucherOrder(order)}
+                        className="px-3 py-2 text-xs font-semibold rounded-xl bg-[#0F121D] hover:bg-[#232940] text-rose-300 border border-[#2C334D] hover:border-rose-500/45 inline-flex items-center gap-1.5 transition-colors"
+                        title="View, Save Image or Print Voucher"
+                      >
+                        <Receipt className="w-3.5 h-3.5" />
+                        <span>Voucher</span>
+                      </button>
 
                       <Button
                         type="button"
@@ -739,7 +755,9 @@ export default function SalesClient({
                             const selected = productMap.get(id);
                             if (selected && selected.currentStock <= 0) {
                               toast.error(
-                                `"${selected.name}" တွင် လက်ကျန် Stock မရှိတော့ပါ (0 ${selected.unit || "pcs"})`,
+                                `"${selected.name}" တွင် လက်ကျန် Stock မရှိတော့ပါ (0 ${
+                                  selected.unit || "pcs"
+                                })`,
                               );
                             }
                             updateLine(line.key, {
@@ -976,7 +994,7 @@ export default function SalesClient({
             <Button
               type="submit"
               disabled={isPending || lines.length === 0}
-              className="w-full py-5 rounded-2xl bg-linear-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white font-semibold"
+              className="w-full py-5 rounded-2xl bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white font-semibold"
             >
               {isPending ? (
                 <Loader2 className="w-4 h-4 animate-spin mx-auto" />
@@ -987,6 +1005,20 @@ export default function SalesClient({
           </form>
         )}
       </BottomDrawer>
+
+      {/* Customer Voucher Modal */}
+      <ReceiptVoucherModal
+        order={voucherOrder}
+        shopInfo={
+          shopInfo ?? {
+            shopName: "Shop Voucher",
+            shopPhone: null,
+            shopAddress: null,
+            receiptFooter: null,
+          }
+        }
+        onClose={() => setVoucherOrder(null)}
+      />
     </div>
   );
 }

@@ -1,24 +1,27 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import UserManagementClient from "@/components/admin/UserManagementClient";
+import UserManagementClient, {
+  ManagedUserRow,
+} from "@/components/admin/UserManagementClient";
+import { User } from "lucide-react";
 
 export default async function AdminUsersPage() {
   const user = await getCurrentUser();
-  if (!user) redirect("/login");
-  if (user.role !== "ADMIN") redirect("/");
+  if (!user || user.role !== "ADMIN") redirect("/");
 
   const users = await prisma.user.findMany({
+    where: { role: "USER" },
     orderBy: { createdAt: "desc" },
     select: {
       id: true,
       name: true,
       username: true,
-      role: true,
       isActive: true,
       monthlyFee: true,
       paidAmount: true,
       billingNote: true,
+      createdAt: true,
       _count: {
         select: {
           products: true,
@@ -28,5 +31,27 @@ export default async function AdminUsersPage() {
     },
   });
 
-  return <UserManagementClient users={users} currentUserId={user.id} />;
+  const rows: ManagedUserRow[] = users.map((u) => ({
+    id: u.id,
+    name: u.name,
+    username: u.username,
+    isActive: u.isActive,
+    monthlyFee: u.monthlyFee,
+    paidAmount: u.paidAmount,
+    billingNote: u.billingNote,
+    createdAt: u.createdAt.toISOString(),
+    productCount: u._count.products,
+    orderCount: u._count.orders,
+  }));
+
+  return (
+    <UserManagementClient
+      currentAdmin={{
+        id: user.id,
+        name: user.name,
+        username: user.username,
+      }}
+      users={rows}
+    />
+  );
 }

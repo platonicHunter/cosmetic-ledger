@@ -14,99 +14,89 @@ import BottomDrawer from "@/components/shared/BottomDrawer";
 import { formatMMK } from "@/lib/constants";
 import {
   UserPlus,
+  Search,
   KeyRound,
-  Power,
-  UserCog,
-  Loader2,
-  Users,
-  CheckCircle2,
   Wallet,
+  Power,
+  Trash2,
   Eye,
   EyeOff,
-  Coins,
-  Trash2,
+  ShieldCheck,
   AlertTriangle,
 } from "lucide-react";
 
-type UserItem = {
+export type ManagedUserRow = {
   id: string;
   name: string;
   username: string;
-  role: "ADMIN" | "USER";
   isActive: boolean;
   monthlyFee: number;
   paidAmount: number;
   billingNote: string | null;
-  _count?: {
-    products: number;
-    orders: number;
-  };
+  createdAt: string;
+  productCount: number;
+  orderCount: number;
 };
 
 export default function UserManagementClient({
+  currentAdmin,
   users,
-  currentUserId,
 }: {
-  users: UserItem[];
-  currentUserId: string;
+  currentAdmin: { id: string; name: string; username: string };
+  users: ManagedUserRow[];
 }) {
-  const me = users.find((u) => u.id === currentUserId);
-  const customerUsers = users.filter((u) => u.role === "USER");
+  const [search, setSearch] = useState("");
+  const [statusTab, setStatusTab] = useState<"ALL" | "ACTIVE" | "DISABLED">(
+    "ALL",
+  );
+  const [isPending, startTransition] = useTransition();
 
+  // Admin Own Profile Drawer
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [adminName, setAdminName] = useState(currentAdmin.name);
+  const [adminUsername, setAdminUsername] = useState(currentAdmin.username);
+
+  // Create User Drawer
+  const [createOpen, setCreateOpen] = useState(false);
   const [name, setName] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [showCreatePw, setShowCreatePw] = useState(false);
   const [monthlyFee, setMonthlyFee] = useState("0");
   const [paidAmount, setPaidAmount] = useState("0");
   const [billingNote, setBillingNote] = useState("");
-  const [showCreatePw, setShowCreatePw] = useState(false);
-  const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(
-    null,
-  );
-  const [isPending, startTransition] = useTransition();
+
+  // Reset Password Drawer
+  const [pwTarget, setPwTarget] = useState<ManagedUserRow | null>(null);
+  const [newPw, setNewPw] = useState("");
+  const [confirmNewPw, setConfirmNewPw] = useState("");
+  const [showResetPw, setShowResetPw] = useState(false);
 
   // Billing Drawer
-  const [billingTarget, setBillingTarget] = useState<UserItem | null>(null);
-  const [editFee, setEditFee] = useState("0");
-  const [editPaid, setEditPaid] = useState("0");
-  const [editBillingNote, setEditBillingNote] = useState("");
+  const [billTarget, setBillTarget] = useState<ManagedUserRow | null>(null);
+  const [billFee, setBillFee] = useState("0");
+  const [billPaid, setBillPaid] = useState("0");
+  const [billNote, setBillNote] = useState("");
 
-  // Password Drawer
-  const [pwTarget, setPwTarget] = useState<UserItem | null>(null);
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmNewPassword, setConfirmNewPassword] = useState("");
-  const [showResetPw, setShowResetPw] = useState(false);
-  const [resetError, setResetError] = useState<string | null>(null);
+  // Permanent Delete Confirmation Drawer
+  const [deleteTarget, setDeleteTarget] = useState<ManagedUserRow | null>(null);
+  const [confirmDeleteUsername, setConfirmDeleteUsername] = useState("");
 
-  // Admin Profile Drawer
-  const [profileOpen, setProfileOpen] = useState(false);
-  const [myName, setMyName] = useState(me?.name ?? "");
-  const [myUsername, setMyUsername] = useState(me?.username ?? "");
-
-  // Delete Confirmation Drawer
-  const [deleteTarget, setDeleteTarget] = useState<UserItem | null>(null);
-  const [confirmUsername, setConfirmUsername] = useState("");
-
-  const totalCollected = customerUsers.reduce((s, u) => s + u.paidAmount, 0);
-  const totalDue = customerUsers.reduce(
-    (s, u) => s + Math.max(0, u.monthlyFee - u.paidAmount),
-    0,
-  );
-
-  const createMismatch =
-    confirmPassword.length > 0 && password.trim() !== confirmPassword.trim();
-  const resetMismatch =
-    confirmNewPassword.length > 0 &&
-    newPassword.trim() !== confirmNewPassword.trim();
-
-  function handleCreate(e: React.FormEvent) {
-    e.preventDefault();
-    setMsg(null);
-    if (password.trim() !== confirmPassword.trim()) {
-      setMsg({ type: "err", text: "Passwords do not match" });
-      return;
+  const visible = users.filter((u) => {
+    if (statusTab === "ACTIVE" && !u.isActive) return false;
+    if (statusTab === "DISABLED" && u.isActive) return false;
+    if (search.trim()) {
+      const q = search.trim().toLowerCase();
+      return (
+        u.name.toLowerCase().includes(q) || u.username.toLowerCase().includes(q)
+      );
     }
+    return true;
+  });
+
+  function handleCreateUser(e: React.FormEvent) {
+    e.preventDefault();
     startTransition(async () => {
       const res = await createUserAction({
         name,
@@ -118,8 +108,9 @@ export default function UserManagementClient({
         billingNote,
       });
       if (res?.error) {
-        setMsg({ type: "err", text: res.error });
+        toast.error(res.error);
       } else {
+        setCreateOpen(false);
         setName("");
         setUsername("");
         setPassword("");
@@ -127,461 +118,390 @@ export default function UserManagementClient({
         setMonthlyFee("0");
         setPaidAmount("0");
         setBillingNote("");
-        setMsg({ type: "ok", text: "User account created" });
+        toast.success("Shop user account created");
+      }
+    });
+  }
+
+  function handleSaveOwnProfile(e: React.FormEvent) {
+    e.preventDefault();
+    startTransition(async () => {
+      const res = await updateOwnProfileAction({
+        name: adminName,
+        username: adminUsername,
+      });
+      if (res?.error) toast.error(res.error);
+      else {
+        setProfileOpen(false);
+        toast.success("Admin profile updated");
+      }
+    });
+  }
+
+  function handleResetPw(e: React.FormEvent) {
+    e.preventDefault();
+    if (!pwTarget) return;
+    startTransition(async () => {
+      const res = await resetUserPasswordAction(
+        pwTarget.id,
+        newPw,
+        confirmNewPw,
+      );
+      if (res?.error) toast.error(res.error);
+      else {
+        toast.success(`Password reset for @${pwTarget.username}`);
+        setPwTarget(null);
+        setNewPw("");
+        setConfirmNewPw("");
       }
     });
   }
 
   function handleSaveBilling(e: React.FormEvent) {
     e.preventDefault();
-    if (!billingTarget) return;
+    if (!billTarget) return;
     startTransition(async () => {
-      const res = await updateUserBillingAction(billingTarget.id, {
-        monthlyFee: Number(editFee || 0),
-        paidAmount: Number(editPaid || 0),
-        billingNote: editBillingNote,
+      await updateUserBillingAction(billTarget.id, {
+        monthlyFee: Number(billFee || 0),
+        paidAmount: Number(billPaid || 0),
+        billingNote: billNote,
       });
-      if (res?.error) {
-        setMsg({ type: "err", text: res.error });
-      } else {
-        setMsg({
-          type: "ok",
-          text: `Billing updated for ${billingTarget.name}`,
-        });
-        setBillingTarget(null);
-      }
+      toast.success("Billing updated");
+      setBillTarget(null);
     });
   }
 
-  function handleSavePassword(e: React.FormEvent) {
-    e.preventDefault();
-    if (!pwTarget) return;
-    setResetError(null);
-    if (newPassword.trim() !== confirmNewPassword.trim()) {
-      setResetError("Passwords do not match");
-      return;
-    }
-    startTransition(async () => {
-      const res = await resetUserPasswordAction(
-        pwTarget.id,
-        newPassword,
-        confirmNewPassword,
-      );
-      if (res?.error) {
-        setResetError(res.error);
-      } else {
-        setMsg({ type: "ok", text: `Password updated for ${pwTarget.name}` });
-        setPwTarget(null);
-        setNewPassword("");
-        setConfirmNewPassword("");
-      }
-    });
-  }
-
-  function handleSaveProfile(e: React.FormEvent) {
-    e.preventDefault();
-    startTransition(async () => {
-      const res = await updateOwnProfileAction({
-        name: myName,
-        username: myUsername,
-      });
-      if (res?.error) {
-        setMsg({ type: "err", text: res.error });
-      } else {
-        setMsg({ type: "ok", text: "Admin profile updated" });
-        setProfileOpen(false);
-      }
-    });
-  }
-
-  function handleDeleteUser(e: React.FormEvent) {
+  function handlePermanentDelete(e: React.FormEvent) {
     e.preventDefault();
     if (!deleteTarget) return;
     startTransition(async () => {
-      const res = await deleteUserAction(deleteTarget.id, confirmUsername);
+      const res = await deleteUserAction(
+        deleteTarget.id,
+        confirmDeleteUsername,
+      );
       if (res?.error) {
         toast.error(res.error);
       } else {
-        toast.success(`Deleted @${deleteTarget.username}`);
+        toast.success(`Deleted account @${deleteTarget.username}`);
         setDeleteTarget(null);
-        setConfirmUsername("");
+        setConfirmDeleteUsername("");
       }
     });
   }
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-up">
+    <div className="max-w-5xl mx-auto space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-fade-up">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-white">
-            Users &amp; Payment Status
+            Shop User Accounts
           </h1>
           <p className="text-sm text-slate-400 mt-0.5">
-            Create user accounts and track amount received vs remaining balance
+            Create user accounts, manage subscription billing, and control
+            access
           </p>
         </div>
-        {me && (
+
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => {
-              setMyName(me.name);
-              setMyUsername(me.username);
-              setProfileOpen(true);
-            }}
-            className="px-4 py-2.5 text-xs font-semibold bg-[#171B2B] hover:bg-[#1F253B] text-slate-100 border border-[#2E3654] rounded-2xl inline-flex items-center gap-2 self-start sm:self-auto"
+            onClick={() => setProfileOpen(true)}
+            className="px-3.5 py-2.5 text-xs font-semibold bg-[#171B2B] hover:bg-[#1F253B] text-slate-200 border border-[#2C334D] rounded-2xl inline-flex items-center gap-1.5"
           >
-            <UserCog className="w-4 h-4 text-rose-400" />
-            <span>Edit Admin Profile</span>
+            <ShieldCheck className="w-4 h-4 text-rose-400" />
+            <span>Admin Profile</span>
           </button>
-        )}
-      </div>
-
-      {/* Billing Summary */}
-      <div className="grid grid-cols-3 gap-3.5 animate-fade-up delay-75">
-        <div className="bg-[#171B2B] border border-[#2C334D] rounded-2xl p-4 flex items-center gap-3">
-          <div className="p-2.5 rounded-xl bg-[#0F121D] border border-[#282F47] text-slate-300 hidden sm:block">
-            <Users className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="text-xs text-slate-400">User Accounts</p>
-            <p className="text-xl font-bold text-white mt-0.5">
-              {customerUsers.length}
-            </p>
-          </div>
-        </div>
-
-        <div className="bg-[#171B2B] border border-emerald-500/35 rounded-2xl p-4 flex items-center gap-3">
-          <div className="p-2.5 rounded-xl bg-emerald-500/15 text-emerald-400 hidden sm:block">
-            <CheckCircle2 className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="text-xs text-slate-400">Received</p>
-            <p className="font-mono text-base sm:text-lg font-bold text-emerald-400 mt-0.5">
-              {formatMMK(totalCollected)}
-            </p>
-          </div>
-        </div>
-
-        <div className="bg-[#171B2B] border border-amber-500/35 rounded-2xl p-4 flex items-center gap-3">
-          <div className="p-2.5 rounded-xl bg-amber-500/15 text-amber-400 hidden sm:block">
-            <Wallet className="w-5 h-5" />
-          </div>
-          <div>
-            <p className="text-xs text-slate-400">Remaining Due</p>
-            <p className="font-mono text-base sm:text-lg font-bold text-amber-300 mt-0.5">
-              {formatMMK(totalDue)}
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Create User Form */}
-      <form
-        onSubmit={handleCreate}
-        autoComplete="off"
-        className="bg-[#171B2B] border border-[#2E3652] rounded-3xl p-5 sm:p-6 space-y-4 animate-fade-up delay-150"
-      >
-        <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#252B42]">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-rose-500/15 text-rose-400 border border-rose-500/35">
-              <UserPlus className="w-4 h-4" />
-            </div>
-            <div>
-              <h2 className="font-bold text-base text-white">
-                Create User Account
-              </h2>
-              <p className="text-xs text-slate-400">
-                Set login credentials and optional fee / received amount
-              </p>
-            </div>
-          </div>
 
           <button
             type="button"
-            onClick={() => setShowCreatePw((v) => !v)}
-            className="text-xs font-semibold text-slate-300 hover:text-white inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0F121D] border border-[#2B324B]"
+            onClick={() => setCreateOpen(true)}
+            className="px-4 py-2.5 text-xs font-semibold bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white border border-rose-400/30 rounded-2xl shadow-lg shadow-rose-950/50 inline-flex items-center gap-1.5"
           >
-            {showCreatePw ? (
-              <EyeOff className="w-3.5 h-3.5" />
-            ) : (
-              <Eye className="w-3.5 h-3.5" />
-            )}
-            <span>{showCreatePw ? "Hide" : "Show"}</span>
+            <UserPlus className="w-4 h-4" />
+            <span>New Shop User</span>
           </button>
         </div>
+      </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-          <input
-            type="text"
-            required
-            placeholder="User / Shop Name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className="px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100 focus:outline-none focus:border-rose-500"
-          />
-          <input
-            type="text"
-            required
-            autoCapitalize="none"
-            placeholder="Username / Phone"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            className="px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100 focus:outline-none focus:border-rose-500"
-          />
-          <input
-            type={showCreatePw ? "text" : "password"}
-            required
-            minLength={4}
-            autoComplete="new-password"
-            placeholder="Password (min 4 chars)"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100 focus:outline-none focus:border-rose-500"
-          />
-          <input
-            type={showCreatePw ? "text" : "password"}
-            required
-            minLength={4}
-            autoComplete="new-password"
-            placeholder="Confirm Password"
-            value={confirmPassword}
-            onChange={(e) => setConfirmPassword(e.target.value)}
-            className={`px-3.5 py-2.5 bg-[#0E111B] border rounded-2xl text-sm text-slate-100 focus:outline-none ${
-              createMismatch
-                ? "border-rose-500"
-                : "border-[#2B324B] focus:border-rose-500"
-            }`}
-          />
-          <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-              Total / Monthly Fee (MMK)
-            </label>
-            <input
-              type="number"
-              min={0}
-              placeholder="0"
-              value={monthlyFee}
-              onChange={(e) => setMonthlyFee(e.target.value)}
-              className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl font-mono text-sm text-slate-100 focus:outline-none focus:border-rose-500"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-              Paid Amount Received (MMK)
-            </label>
-            <input
-              type="number"
-              min={0}
-              placeholder="0"
-              value={paidAmount}
-              onChange={(e) => setPaidAmount(e.target.value)}
-              className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl font-mono text-sm text-slate-100 focus:outline-none focus:border-rose-500"
-            />
-          </div>
-        </div>
-
-        <input
-          type="text"
-          placeholder="Payment note (optional, e.g. Paid via KPay)"
-          value={billingNote}
-          onChange={(e) => setBillingNote(e.target.value)}
-          className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100 focus:outline-none focus:border-rose-500"
-        />
-
-        {createMismatch && (
-          <p className="text-xs font-medium text-rose-400">
-            Passwords do not match
-          </p>
-        )}
-
-        {msg && (
-          <div
-            className={`text-sm font-medium px-4 py-3 rounded-2xl ${
-              msg.type === "ok"
-                ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/40"
-                : "bg-rose-500/15 text-rose-300 border border-rose-500/40"
-            }`}
-          >
-            {msg.text}
-          </div>
-        )}
-
-        <button
-          type="submit"
-          disabled={isPending || createMismatch}
-          className="px-5 py-2.5 bg-linear-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 disabled:opacity-50 text-white text-sm font-semibold rounded-2xl inline-flex items-center gap-2"
-        >
-          {isPending && <Loader2 className="w-4 h-4 animate-spin" />}
-          <span>Create User Account</span>
-        </button>
-      </form>
-
-      {/* Users List */}
-      <div className="space-y-3 animate-fade-up delay-225">
-        {users.map((u) => {
-          const due = Math.max(0, u.monthlyFee - u.paidAmount);
-          const isPaid = u.monthlyFee > 0 && due === 0;
-
-          return (
-            <div
-              key={u.id}
-              className="bg-[#171B2B] hover:bg-[#1C2134] border border-[#2C334D] rounded-3xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 transition-all"
+      {/* Filters */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-up delay-75">
+        <div className="inline-flex p-1 rounded-2xl bg-[#111420] border border-[#262C42] self-start">
+          {(
+            [
+              { id: "ALL", label: `All (${users.length})` },
+              {
+                id: "ACTIVE",
+                label: `Active (${users.filter((u) => u.isActive).length})`,
+              },
+              {
+                id: "DISABLED",
+                label: `Disabled (${users.filter((u) => !u.isActive).length})`,
+              },
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setStatusTab(t.id)}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+                statusTab === t.id
+                  ? "bg-[#1D2338] text-white border border-[#343E60]"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
             >
-              <div className="space-y-1.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-bold text-white">{u.name}</span>
-                  <span className="font-mono text-xs text-slate-400">
-                    @{u.username}
-                  </span>
-                  <span
-                    className={`text-[11px] px-2.5 py-0.5 rounded-full font-semibold border ${
-                      u.role === "ADMIN"
-                        ? "bg-rose-500/15 text-rose-300 border-rose-500/35"
-                        : "bg-indigo-500/15 text-indigo-300 border-indigo-500/35"
-                    }`}
-                  >
-                    {u.role}
-                  </span>
-                  <span
-                    className={`text-[11px] px-2.5 py-0.5 rounded-full font-semibold border ${
-                      u.isActive
-                        ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/35"
-                        : "bg-rose-500/15 text-rose-300 border-rose-500/35"
-                    }`}
-                  >
-                    {u.isActive ? "Active" : "Disabled"}
-                  </span>
-                </div>
+              {t.label}
+            </button>
+          ))}
+        </div>
 
-                {u.role === "USER" && (
-                  <div className="flex flex-wrap items-center gap-3 text-xs">
-                    <span className="text-slate-400">
-                      Amount:{" "}
+        <div className="relative flex-1 sm:max-w-xs">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search shop name or @username..."
+            className="w-full pl-9 pr-3 py-2 bg-[#171B2B] border border-[#2C334D] rounded-xl text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-rose-500"
+          />
+        </div>
+      </div>
+
+      {/* User List */}
+      <div className="space-y-3 animate-fade-up delay-150">
+        {visible.length === 0 ? (
+          <div className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-8 text-center">
+            <p className="text-sm text-slate-400">No user accounts found.</p>
+          </div>
+        ) : (
+          visible.map((u) => {
+            const due = Math.max(0, u.monthlyFee - u.paidAmount);
+            return (
+              <div
+                key={u.id}
+                className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+              >
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-base text-white">
+                      {u.name}
+                    </span>
+                    <span className="font-mono text-xs text-slate-400">
+                      @{u.username}
+                    </span>
+                    <span
+                      className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
+                        u.isActive
+                          ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/40"
+                          : "bg-rose-500/15 text-rose-300 border-rose-500/40"
+                      }`}
+                    >
+                      {u.isActive ? "ACTIVE" : "DISABLED"}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400">
+                    <span>
+                      Products:{" "}
+                      <strong className="font-mono text-slate-200">
+                        {u.productCount}
+                      </strong>
+                    </span>
+                    <span>
+                      Orders:{" "}
+                      <strong className="font-mono text-slate-200">
+                        {u.orderCount}
+                      </strong>
+                    </span>
+                    <span>
+                      Fee:{" "}
                       <strong className="font-mono text-slate-200">
                         {formatMMK(u.monthlyFee)}
                       </strong>
                     </span>
-                    <span className="text-emerald-300">
+                    <span>
                       Paid:{" "}
-                      <strong className="font-mono">
+                      <strong className="font-mono text-emerald-300">
                         {formatMMK(u.paidAmount)}
                       </strong>
                     </span>
-                    <span
-                      className={`font-mono font-bold ${
-                        due > 0 ? "text-amber-300" : "text-emerald-400"
-                      }`}
-                    >
-                      {due > 0
-                        ? `Due: ${formatMMK(due)}`
-                        : isPaid
-                          ? "Paid"
-                          : "0 Due"}
-                    </span>
+                    {due > 0 && (
+                      <span className="font-mono font-semibold text-amber-300">
+                        Due: {formatMMK(due)}
+                      </span>
+                    )}
                     {u.billingNote && (
                       <span className="text-slate-500">• {u.billingNote}</span>
                     )}
                   </div>
-                )}
-              </div>
+                </div>
 
-              <div className="flex flex-wrap items-center gap-2 self-end lg:self-auto">
-                {u.role === "USER" && (
+                <div className="flex flex-wrap items-center gap-2 self-end lg:self-auto">
                   <button
                     type="button"
                     onClick={() => {
-                      setBillingTarget(u);
-                      setEditFee(String(u.monthlyFee));
-                      setEditPaid(String(u.paidAmount));
-                      setEditBillingNote(u.billingNote ?? "");
+                      setBillTarget(u);
+                      setBillFee(String(u.monthlyFee));
+                      setBillPaid(String(u.paidAmount));
+                      setBillNote(u.billingNote ?? "");
                     }}
-                    className="px-3.5 py-2 text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/35 rounded-xl inline-flex items-center gap-1.5"
+                    className="px-3 py-2 text-xs font-semibold rounded-xl bg-[#0F121D] hover:bg-[#232940] text-slate-200 border border-[#2C334D] inline-flex items-center gap-1.5"
                   >
-                    <Coins className="w-3.5 h-3.5" />
-                    <span>Amount / Paid</span>
+                    <Wallet className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Billing</span>
                   </button>
-                )}
 
-                <button
-                  type="button"
-                  disabled={isPending}
-                  onClick={() => {
-                    setPwTarget(u);
-                    setNewPassword("");
-                    setConfirmNewPassword("");
-                    setShowResetPw(false);
-                    setResetError(null);
-                  }}
-                  className="px-3.5 py-2 text-xs font-semibold bg-[#0F121D] hover:bg-[#232940] text-slate-200 border border-[#2C334D] rounded-xl inline-flex items-center gap-1.5"
-                >
-                  <KeyRound className="w-3.5 h-3.5 text-slate-400" />
-                  <span>Password</span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPwTarget(u);
+                      setNewPw("");
+                      setConfirmNewPw("");
+                      setShowResetPw(false);
+                    }}
+                    className="px-3 py-2 text-xs font-semibold rounded-xl bg-[#0F121D] hover:bg-[#232940] text-slate-200 border border-[#2C334D] inline-flex items-center gap-1.5"
+                  >
+                    <KeyRound className="w-3.5 h-3.5 text-indigo-400" />
+                    <span>Password</span>
+                  </button>
 
-                {u.id !== currentUserId && (
                   <button
                     type="button"
                     disabled={isPending}
                     onClick={() =>
                       startTransition(async () => {
-                        await toggleUserActiveAction(u.id);
+                        const res = await toggleUserActiveAction(u.id);
+                        if (res?.error) toast.error(res.error);
+                        else
+                          toast.success(
+                            u.isActive
+                              ? `Disabled @${u.username}`
+                              : `Enabled @${u.username}`,
+                          );
                       })
                     }
-                    className={`px-3.5 py-2 text-xs font-semibold rounded-xl border inline-flex items-center gap-1.5 ${
+                    className={`px-3 py-2 text-xs font-semibold rounded-xl border inline-flex items-center gap-1.5 ${
                       u.isActive
-                        ? "bg-rose-500/15 text-rose-300 border-rose-500/35"
-                        : "bg-emerald-500/15 text-emerald-300 border-emerald-500/35"
+                        ? "bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border-amber-500/40"
+                        : "bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border-emerald-500/40"
                     }`}
                   >
                     <Power className="w-3.5 h-3.5" />
                     <span>{u.isActive ? "Disable" : "Enable"}</span>
                   </button>
-                )}
 
-                {u.role === "USER" && !u.isActive && u.id !== currentUserId && (
-                  <button
-                    type="button"
-                    disabled={isPending}
-                    onClick={() => {
-                      setDeleteTarget(u);
-                      setConfirmUsername("");
-                    }}
-                    className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/40 inline-flex items-center gap-1.5 transition-colors"
-                    title="Permanently Delete Account"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Delete</span>
-                  </button>
-                )}
+                  {!u.isActive && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDeleteTarget(u);
+                        setConfirmDeleteUsername("");
+                      }}
+                      className="px-3 py-2 text-xs font-semibold rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/40 inline-flex items-center gap-1.5"
+                      title="Permanently delete disabled account"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Delete</span>
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
-          );
-        })}
+            );
+          })
+        )}
       </div>
 
-      {/* Billing Drawer */}
+      {/* Create User Drawer */}
       <BottomDrawer
-        open={Boolean(billingTarget)}
-        onClose={() => setBillingTarget(null)}
-        title={billingTarget ? `Amount & Payment — ${billingTarget.name}` : ""}
-        subtitle="Update total amount, amount received, and remaining balance"
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        title="Create Shop User Account"
+        subtitle="Set login credentials and monthly subscription fee"
       >
-        <form onSubmit={handleSaveBilling} className="space-y-4">
+        <form onSubmit={handleCreateUser} className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Total Amount (MMK)
+                Shop / Owner Name
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="e.g. Rose Beauty"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                Login Username
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="rosebeauty"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-semibold text-slate-300">
+                Password
+              </label>
+              <button
+                type="button"
+                onClick={() => setShowCreatePw((v) => !v)}
+                className="text-[11px] text-slate-400 hover:text-white inline-flex items-center gap-1"
+              >
+                {showCreatePw ? (
+                  <EyeOff className="w-3 h-3" />
+                ) : (
+                  <Eye className="w-3 h-3" />
+                )}
+                <span>{showCreatePw ? "Hide" : "Show"}</span>
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <input
+                type={showCreatePw ? "text" : "password"}
+                required
+                minLength={4}
+                placeholder="Password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
+              />
+              <input
+                type={showCreatePw ? "text" : "password"}
+                required
+                minLength={4}
+                placeholder="Confirm password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                Monthly Fee (MMK)
               </label>
               <input
                 type="number"
                 min={0}
-                value={editFee}
-                onChange={(e) => setEditFee(e.target.value)}
+                value={monthlyFee}
+                onChange={(e) => setMonthlyFee(e.target.value)}
                 className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl font-mono text-sm text-slate-100"
               />
             </div>
-
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                 Paid Amount (MMK)
@@ -589,30 +509,151 @@ export default function UserManagementClient({
               <input
                 type="number"
                 min={0}
-                value={editPaid}
-                onChange={(e) => setEditPaid(e.target.value)}
+                value={paidAmount}
+                onChange={(e) => setPaidAmount(e.target.value)}
                 className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl font-mono text-sm text-slate-100"
               />
             </div>
           </div>
 
-          <div className="px-4 py-3 rounded-2xl bg-[#0E111B] border border-[#2B324B] flex items-center justify-between text-xs">
-            <span className="text-slate-400">Remaining Balance</span>
-            <span className="font-mono font-bold text-sm text-amber-300">
-              {formatMMK(
-                Math.max(0, (Number(editFee) || 0) - (Number(editPaid) || 0)),
-              )}
-            </span>
-          </div>
-
           <input
             type="text"
-            placeholder="Note (optional)"
-            value={editBillingNote}
-            onChange={(e) => setEditBillingNote(e.target.value)}
+            placeholder="Billing note (optional)"
+            value={billingNote}
+            onChange={(e) => setBillingNote(e.target.value)}
             className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
           />
 
+          <button
+            type="submit"
+            disabled={isPending}
+            className="w-full py-3 bg-gradient-to-r from-rose-600 to-pink-600 text-white font-semibold rounded-2xl"
+          >
+            Create User Account
+          </button>
+        </form>
+      </BottomDrawer>
+
+      {/* Admin Profile Drawer */}
+      <BottomDrawer
+        open={profileOpen}
+        onClose={() => setProfileOpen(false)}
+        title="Admin Account Profile"
+      >
+        <form onSubmit={handleSaveOwnProfile} className="space-y-4">
+          <input
+            type="text"
+            required
+            value={adminName}
+            onChange={(e) => setAdminName(e.target.value)}
+            className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
+          />
+          <input
+            type="text"
+            required
+            value={adminUsername}
+            onChange={(e) => setAdminUsername(e.target.value)}
+            className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
+          />
+          <button
+            type="submit"
+            disabled={isPending}
+            className="w-full py-3 bg-gradient-to-r from-rose-600 to-pink-600 text-white font-semibold rounded-2xl"
+          >
+            Update Profile
+          </button>
+        </form>
+      </BottomDrawer>
+
+      {/* Reset User Password Drawer */}
+      <BottomDrawer
+        open={Boolean(pwTarget)}
+        onClose={() => setPwTarget(null)}
+        title={pwTarget ? `Reset Password — @${pwTarget.username}` : ""}
+      >
+        <form onSubmit={handleResetPw} className="space-y-4">
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() => setShowResetPw((v) => !v)}
+              className="text-xs text-slate-400 hover:text-white inline-flex items-center gap-1"
+            >
+              {showResetPw ? (
+                <EyeOff className="w-3.5 h-3.5" />
+              ) : (
+                <Eye className="w-3.5 h-3.5" />
+              )}
+              <span>{showResetPw ? "Hide" : "Show"}</span>
+            </button>
+          </div>
+          <input
+            type={showResetPw ? "text" : "password"}
+            required
+            minLength={4}
+            placeholder="New password"
+            value={newPw}
+            onChange={(e) => setNewPw(e.target.value)}
+            className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
+          />
+          <input
+            type={showResetPw ? "text" : "password"}
+            required
+            minLength={4}
+            placeholder="Confirm new password"
+            value={confirmNewPw}
+            onChange={(e) => setConfirmNewPw(e.target.value)}
+            className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
+          />
+          <button
+            type="submit"
+            disabled={isPending}
+            className="w-full py-3 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-2xl"
+          >
+            Save New Password
+          </button>
+        </form>
+      </BottomDrawer>
+
+      {/* User Billing Drawer */}
+      <BottomDrawer
+        open={Boolean(billTarget)}
+        onClose={() => setBillTarget(null)}
+        title={billTarget ? `Subscription Billing — ${billTarget.name}` : ""}
+      >
+        <form onSubmit={handleSaveBilling} className="space-y-4">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                Monthly Fee (MMK)
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={billFee}
+                onChange={(e) => setBillFee(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl font-mono text-sm text-slate-100"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                Paid Amount (MMK)
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={billPaid}
+                onChange={(e) => setBillPaid(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl font-mono text-sm text-slate-100"
+              />
+            </div>
+          </div>
+          <input
+            type="text"
+            placeholder="Billing note"
+            value={billNote}
+            onChange={(e) => setBillNote(e.target.value)}
+            className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
+          />
           <button
             type="submit"
             disabled={isPending}
@@ -623,141 +664,49 @@ export default function UserManagementClient({
         </form>
       </BottomDrawer>
 
-      {/* Password Drawer */}
-      <BottomDrawer
-        open={Boolean(pwTarget)}
-        onClose={() => setPwTarget(null)}
-        title={pwTarget ? `Reset Password — ${pwTarget.name}` : ""}
-      >
-        <form onSubmit={handleSavePassword} className="space-y-4">
-          <input
-            type={showResetPw ? "text" : "password"}
-            required
-            minLength={4}
-            placeholder="New password"
-            value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
-            className="w-full px-3.5 py-3 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
-          />
-          <input
-            type={showResetPw ? "text" : "password"}
-            required
-            minLength={4}
-            placeholder="Confirm new password"
-            value={confirmNewPassword}
-            onChange={(e) => setConfirmNewPassword(e.target.value)}
-            className="w-full px-3.5 py-3 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
-          />
-          <button
-            type="button"
-            onClick={() => setShowResetPw((v) => !v)}
-            className="text-xs font-semibold text-slate-300 hover:text-white inline-flex items-center gap-1.5"
-          >
-            {showResetPw ? (
-              <EyeOff className="w-3.5 h-3.5" />
-            ) : (
-              <Eye className="w-3.5 h-3.5" />
-            )}
-            <span>{showResetPw ? "Hide password" : "Show password"}</span>
-          </button>
-          {resetMismatch && (
-            <p className="text-xs text-rose-400">Passwords do not match</p>
-          )}
-          {resetError && <p className="text-xs text-rose-400">{resetError}</p>}
-          <button
-            type="submit"
-            disabled={isPending || resetMismatch}
-            className="w-full py-3 bg-linear-to-r from-rose-600 to-pink-600 text-white font-semibold rounded-2xl"
-          >
-            Save Password
-          </button>
-        </form>
-      </BottomDrawer>
-
-      {/* Profile Drawer */}
-      <BottomDrawer
-        open={profileOpen}
-        onClose={() => setProfileOpen(false)}
-        title="Edit Admin Profile"
-      >
-        <form onSubmit={handleSaveProfile} className="space-y-4">
-          <input
-            type="text"
-            required
-            value={myName}
-            onChange={(e) => setMyName(e.target.value)}
-            className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
-          />
-          <input
-            type="text"
-            required
-            value={myUsername}
-            onChange={(e) => setMyUsername(e.target.value)}
-            className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
-          />
-          <button
-            type="submit"
-            disabled={isPending}
-            className="w-full py-3 bg-linear-to-r from-rose-600 to-pink-600 text-white font-semibold rounded-2xl"
-          >
-            Save Changes
-          </button>
-        </form>
-      </BottomDrawer>
-
-      {/* Permanent Delete Confirmation Drawer */}
+      {/* Permanent Delete User Drawer */}
       <BottomDrawer
         open={Boolean(deleteTarget)}
-        onClose={() => {
-          setDeleteTarget(null);
-          setConfirmUsername("");
-        }}
-        title={deleteTarget ? `Delete Account — ${deleteTarget.name}` : ""}
-        subtitle="This action permanently deletes the user and all associated shop records"
+        onClose={() => setDeleteTarget(null)}
+        title={deleteTarget ? `Delete Account — @${deleteTarget.username}` : ""}
+        subtitle="This permanently removes the user and all of their shop records"
       >
         {deleteTarget && (
-          <form onSubmit={handleDeleteUser} className="space-y-4">
-            <div className="p-3.5 rounded-2xl bg-rose-500/15 border border-rose-500/40 space-y-1.5 text-xs text-rose-200">
-              <div className="flex items-center gap-1.5 font-bold text-rose-300">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
-                <span>Permanent Deletion Warning</span>
+          <form onSubmit={handlePermanentDelete} className="space-y-4">
+            <div className="p-3.5 rounded-2xl bg-rose-500/15 border border-rose-500/40 text-xs text-rose-200 flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold text-rose-300">Irreversible Action</p>
+                <p className="mt-0.5">
+                  Type{" "}
+                  <span className="font-mono font-bold text-white">
+                    {deleteTarget.username}
+                  </span>{" "}
+                  below to permanently delete{" "}
+                  <strong>{deleteTarget.name}</strong> (
+                  {deleteTarget.productCount} products,{" "}
+                  {deleteTarget.orderCount} orders).
+                </p>
               </div>
-              <p>
-                Deleting <strong>@{deleteTarget.username}</strong> will
-                permanently erase{" "}
-                <strong>{deleteTarget._count?.products ?? 0} products</strong>,{" "}
-                <strong>{deleteTarget._count?.orders ?? 0} sales orders</strong>
-                , and all customer, supplier, and expense ledgers under this
-                account.
-              </p>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Type{" "}
-                <span className="font-mono text-rose-300">
-                  {deleteTarget.username}
-                </span>{" "}
-                to confirm
-              </label>
-              <input
-                type="text"
-                required
-                placeholder={deleteTarget.username}
-                value={confirmUsername}
-                onChange={(e) => setConfirmUsername(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl font-mono text-sm text-slate-100 focus:outline-none focus:border-rose-500"
-              />
-            </div>
+            <input
+              type="text"
+              required
+              placeholder={`Type "${deleteTarget.username}" to confirm`}
+              value={confirmDeleteUsername}
+              onChange={(e) => setConfirmDeleteUsername(e.target.value)}
+              className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl font-mono text-sm text-slate-100"
+            />
 
             <button
               type="submit"
               disabled={
                 isPending ||
-                confirmUsername.trim().replace(/^@/, "") !==
+                confirmDeleteUsername.trim().replace(/^@/, "") !==
                   deleteTarget.username
               }
-              className="w-full py-3 bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white font-semibold rounded-2xl transition-all"
+              className="w-full py-3 bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white font-semibold rounded-2xl"
             >
               Permanently Delete Account
             </button>

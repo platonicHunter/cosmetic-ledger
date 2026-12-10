@@ -29,7 +29,7 @@ const createSaleSchema = z.object({
 });
 
 export async function createSaleAction(
-  input: z.infer<typeof createSaleSchema>,
+  input: z.input<typeof createSaleSchema>,
 ) {
   const user = await requireUser();
   const parsed = createSaleSchema.safeParse(input);
@@ -49,7 +49,6 @@ export async function createSaleAction(
 
   const productMap = new Map(dbProducts.map((p) => [p.id, p]));
 
-  // Aggregate requested quantity per product
   const requestedMap = new Map<string, number>();
   for (const item of parsed.data.items) {
     requestedMap.set(
@@ -74,14 +73,13 @@ export async function createSaleAction(
   const discount = Math.min(subtotal, parsed.data.discount);
   const totalAmount = Math.max(0, subtotal - discount);
   const paidAmount = Math.min(totalAmount, Math.max(0, parsed.data.paidAmount));
-  const status =
+  const status: "PAID" | "PARTIAL" | "UNPAID" =
     paidAmount >= totalAmount ? "PAID" : paidAmount > 0 ? "PARTIAL" : "UNPAID";
   const resolvedMethod =
     paidAmount > 0 ? (parsed.data.paymentMethod ?? "CASH") : null;
 
   try {
     await prisma.$transaction(async (tx) => {
-      // Verify live stock inside transaction before creating order
       const [stockInSums, adjustmentSums, soldSums] = await Promise.all([
         tx.stockIn.groupBy({
           by: ["productId"],

@@ -29,17 +29,26 @@ enum AdjustmentReason {
   RETURN_OUT
 }
 
+enum OrderStatus {
+  PAID
+  PARTIAL
+  UNPAID
+}
+
 model User {
-  id           String   @id @default(cuid())
-  name         String
-  username     String   @unique
-  passwordHash String
-  role         Role     @default(USER)
-  isActive     Boolean  @default(true)
-  monthlyFee   Int      @default(0)
-  paidAmount   Int      @default(0)
-  billingNote  String?
-  createdAt    DateTime @default(now())
+  id            String   @id @default(cuid())
+  name          String
+  username      String   @unique
+  passwordHash  String
+  role          Role     @default(USER)
+  isActive      Boolean  @default(true)
+  monthlyFee    Int      @default(0)
+  paidAmount    Int      @default(0)
+  billingNote   String?
+  shopPhone     String?
+  shopAddress   String?
+  receiptFooter String?
+  createdAt     DateTime @default(now())
 
   products         Product[]
   suppliers        Supplier[]
@@ -50,24 +59,7 @@ model User {
   customerPayments CustomerPayment[]
   supplierPayments SupplierPayment[]
   expenses         Expense[]
-}
-
-model Supplier {
-  id             String   @id @default(cuid())
-  userId         String
-  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  name           String
-  phone          String?
-  openingBalance Int      @default(0)
-  note           String?
-  isArchived     Boolean  @default(false)
-  createdAt      DateTime @default(now())
-
-  stockIns StockIn[]
-  payments SupplierPayment[]
-
-  @@unique([userId, name])
-  @@index([userId])
+  cashbookEntries  CashbookEntry[]
 }
 
 model ProductCategory {
@@ -180,14 +172,14 @@ model Order {
   userId        String
   user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   customerId    String
-  customer      Customer       @relation(fields: [customerId], references: [id])
+  customer      Customer       @relation(fields: [customerId], references: [id], onDelete: Cascade)
   orderDate     String
   subtotal      Int
   discount      Int            @default(0)
   deliveryFee   Int            @default(0)
   totalAmount   Int
   paidAmount    Int            @default(0)
-  status        PaymentStatus  @default(UNPAID)
+  status        OrderStatus    @default(PAID)
   paymentMethod PaymentMethod?
   paidDate      String?
   note          String?
@@ -264,6 +256,22 @@ model Expense {
   note          String?
   deletedAt     DateTime?
   createdAt     DateTime      @default(now())
+
+  @@index([userId, date])
+}
+
+model CashbookEntry {
+  id         String         @id @default(cuid())
+  userId     String
+  user       User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date       String
+  type       String
+  fromMethod PaymentMethod?
+  toMethod   PaymentMethod?
+  amount     Int
+  note       String?
+  deletedAt  DateTime?
+  createdAt  DateTime       @default(now())
 
   @@index([userId, date])
 }

@@ -11,7 +11,7 @@ import {
 import { formatDateShort } from "@/lib/date";
 
 type Props = {
-  value: string; // YYYY-MM-DD
+  value: string;
   onChange: (value: string) => void;
   placeholder?: string;
   disabled?: boolean;

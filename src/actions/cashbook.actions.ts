@@ -23,7 +23,7 @@ const cashbookSchema = z.object({
 });
 
 export async function createCashbookEntryAction(
-  input: z.infer<typeof cashbookSchema>
+  input: z.input<typeof cashbookSchema>,
 ) {
   const user = await requireUser();
   const parsed = cashbookSchema.safeParse(input);
@@ -55,8 +55,8 @@ export async function createCashbookEntryAction(
       userId: user.id,
       date,
       type,
-      fromMethod: type === "CAPITAL_IN" ? null : fromMethod ?? null,
-      toMethod: type === "OWNER_DRAWING" ? null : toMethod ?? null,
+      fromMethod: type === "CAPITAL_IN" ? null : (fromMethod ?? null),
+      toMethod: type === "OWNER_DRAWING" ? null : (toMethod ?? null),
       amount,
       note: note || null,
     },

@@ -11,53 +11,69 @@ export default async function SalesPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
 
-  const [orders, products, customers, stockInSums, adjustmentSums, soldSums] =
-    await Promise.all([
-      prisma.order.findMany({
-        where: { userId: user.id, deletedAt: null },
-        orderBy: [{ orderDate: "desc" }, { createdAt: "desc" }],
-        take: 100,
-        include: {
-          customer: { select: { id: true, name: true } },
-          items: {
-            include: { product: { select: { name: true, unit: true } } },
-          },
+  const [
+    dbUser,
+    orders,
+    products,
+    customers,
+    stockInSums,
+    adjustmentSums,
+    soldSums,
+  ] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: user.id },
+      select: {
+        name: true,
+        shopPhone: true,
+        shopAddress: true,
+        receiptFooter: true,
+      },
+    }),
+    prisma.order.findMany({
+      where: { userId: user.id, deletedAt: null },
+      orderBy: [{ orderDate: "desc" }, { createdAt: "desc" }],
+      take: 100,
+      include: {
+        customer: { select: { id: true, name: true } },
+        items: {
+          include: { product: { select: { name: true, unit: true } } },
         },
-      }),
-      prisma.product.findMany({
-        where: { userId: user.id, isArchived: false },
-        orderBy: { name: "asc" },
-      }),
-      prisma.customer.findMany({
-        where: { userId: user.id, isArchived: false },
-        orderBy: { name: "asc" },
-        select: { id: true, name: true, phone: true },
-      }),
-      prisma.stockIn.groupBy({
-        by: ["productId"],
-        where: { userId: user.id, deletedAt: null },
-        _sum: { quantity: true },
-      }),
-      prisma.stockAdjustment.groupBy({
-        by: ["productId"],
-        where: { userId: user.id, deletedAt: null },
-        _sum: { quantity: true },
-      }),
-      prisma.orderItem.groupBy({
-        by: ["productId"],
-        where: { order: { userId: user.id, deletedAt: null } },
-        _sum: { quantity: true },
-      }),
-    ]);
+      },
+    }),
+    prisma.product.findMany({
+      where: { userId: user.id, isArchived: false },
+      orderBy: { name: "asc" },
+    }),
+    prisma.customer.findMany({
+      where: { userId: user.id, isArchived: false },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, phone: true },
+    }),
+    prisma.stockIn.groupBy({
+      by: ["productId"],
+      where: { userId: user.id, deletedAt: null },
+      _sum: { quantity: true },
+    }),
+    prisma.stockAdjustment.groupBy({
+      by: ["productId"],
+      where: { userId: user.id, deletedAt: null },
+      _sum: { quantity: true },
+    }),
+    prisma.orderItem.groupBy({
+      by: ["productId"],
+      where: { order: { userId: user.id, deletedAt: null } },
+      _sum: { quantity: true },
+    }),
+  ]);
 
   const inMap = new Map(
-    stockInSums.map((s) => [s.productId, s._sum.quantity ?? 0])
+    stockInSums.map((s) => [s.productId, s._sum.quantity ?? 0]),
   );
   const adjMap = new Map(
-    adjustmentSums.map((a) => [a.productId, a._sum.quantity ?? 0])
+    adjustmentSums.map((a) => [a.productId, a._sum.quantity ?? 0]),
   );
   const soldMap = new Map(
-    soldSums.map((o) => [o.productId, o._sum.quantity ?? 0])
+    soldSums.map((o) => [o.productId, o._sum.quantity ?? 0]),
   );
 
   const sellableProducts: SellableProduct[] = products.map((p) => ({
@@ -75,7 +91,7 @@ export default async function SalesPage() {
   const saleRows: SaleOrderRow[] = orders.map((o) => {
     const totalCost = o.items.reduce(
       (sum, it) => sum + it.unitCost * it.quantity,
-      0
+      0,
     );
     return {
       id: o.id,
@@ -109,6 +125,12 @@ export default async function SalesPage() {
       orders={saleRows}
       products={sellableProducts}
       customers={customers}
+      shopInfo={{
+        shopName: dbUser?.name ?? user.name,
+        shopPhone: dbUser?.shopPhone ?? null,
+        shopAddress: dbUser?.shopAddress ?? null,
+        receiptFooter: dbUser?.receiptFooter ?? null,
+      }}
       todayISO={getTodayYangonISO()}
     />
   );

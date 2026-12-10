@@ -21,7 +21,7 @@ export default async function ProductsPage() {
     recentStockIns,
     recentAdjustments,
   ] = await Promise.all([
-   prisma.product.findMany({
+    prisma.product.findMany({
       where: { userId: user.id },
       orderBy: { createdAt: "desc" },
       include: {
@@ -94,22 +94,11 @@ export default async function ProductsPage() {
     soldSums.map((o) => [o.productId, o._sum.quantity ?? 0]),
   );
 
-  const summaries: ProductSummary[] = products.map((p) => ({
-    id: p.id,
-    name: p.name,
-    unit: p.unit,
-    categoryId: p.categoryId,
-    categoryName: p.category?.name ?? null,
-    defaultCostPrice: p.defaultCostPrice,
-    defaultSellPrice: p.defaultSellPrice,
-    minStock: p.minStock,
-    isArchived: p.isArchived,
-    createdAt: p.createdAt.toISOString(),
-    currentStock:
+  const productRows: ProductRow[] = products.map((p) => {
+    const currentStock =
       (inMap.get(p.id) ?? 0) +
       (adjMap.get(p.id) ?? 0) -
-      (soldMap.get(p.id) ?? 0),
-  }));
+      (soldMap.get(p.id) ?? 0);
 
     const linkedCount =
       p._count.orderItems + p._count.stockIns + p._count.adjustments;
@@ -136,7 +125,7 @@ export default async function ProductsPage() {
       date: si.date,
       createdAt: si.createdAt.toISOString(),
       productName: si.product.name,
-      unit: si.product.unit,
+      unit: si.product.unit || "pcs",
       quantity: si.quantity,
       reason: "STOCK_IN",
       supplierName: si.supplier.name,
@@ -149,7 +138,7 @@ export default async function ProductsPage() {
       date: adj.date,
       createdAt: adj.createdAt.toISOString(),
       productName: adj.product.name,
-      unit: adj.product.unit,
+      unit: adj.product.unit || "pcs",
       quantity: adj.quantity,
       reason: adj.reason,
       supplierName: null,
@@ -159,7 +148,7 @@ export default async function ProductsPage() {
   ].sort((a, b) =>
     a.date === b.date
       ? b.createdAt.localeCompare(a.createdAt)
-      : b.date.localeCompare(a.date)
+      : b.date.localeCompare(a.date),
   );
 
   return (
