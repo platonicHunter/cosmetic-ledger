@@ -90,7 +90,8 @@ export default async function SalesPage() {
 
   const saleRows: SaleOrderRow[] = orders.map((o) => {
     const totalCost = o.items.reduce(
-      (sum, it) => sum + it.unitCost * it.quantity,
+      (sum, it) =>
+        sum + it.unitCost * Math.max(0, it.quantity - it.returnedQty),
       0,
     );
     const netProductRevenue = Math.max(0, o.subtotal - o.discount);
@@ -109,16 +110,20 @@ export default async function SalesPage() {
       profit: netProductRevenue - totalCost,
       paymentMethod: o.paymentMethod,
       note: o.note,
-      items: o.items.map((it) => ({
-        id: it.id,
-        productId: it.productId,
-        productName: it.product.name,
-        unit: it.product.unit || "pcs",
-        quantity: it.quantity,
-        unitCost: it.unitCost,
-        unitPrice: it.unitPrice,
-        total: it.total,
-      })),
+      items: o.items.map((it) => {
+        const netQty = Math.max(0, it.quantity - it.returnedQty);
+        return {
+          id: it.id,
+          productId: it.productId,
+          productName: it.product.name,
+          unit: it.product.unit || "pcs",
+          quantity: it.quantity,
+          returnedQty: it.returnedQty,
+          unitCost: it.unitCost,
+          unitPrice: it.unitPrice,
+          total: netQty * it.unitPrice,
+        };
+      }),
     };
   });
 

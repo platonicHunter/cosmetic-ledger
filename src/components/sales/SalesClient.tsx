@@ -11,6 +11,7 @@ import PaymentMethodPicker from "@/components/shared/PaymentMethodPicker";
 import ReceiptVoucherModal, {
   type ShopReceiptInfo,
 } from "@/components/sales/ReceiptVoucherModal";
+import SalesReturnModal from "@/components/sales/SalesReturnModal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -35,6 +36,7 @@ import {
   CheckCircle2,
   Receipt,
   Truck,
+  RotateCcw,
 } from "lucide-react";
 
 export type SellableProduct = {
@@ -67,6 +69,7 @@ export type SaleOrderRow = {
     productName: string;
     unit?: string;
     quantity: number;
+    returnedQty?: number;
     unitCost: number;
     unitPrice: number;
     total: number;
@@ -108,8 +111,9 @@ export default function SalesClient({
   >("ALL");
   const [isPending, startTransition] = useTransition();
 
-  // Receipt Voucher Modal
+  // Receipt Voucher Modal & Sales Return Modal
   const [voucherOrder, setVoucherOrder] = useState<SaleOrderRow | null>(null);
+  const [returnOrder, setReturnOrder] = useState<SaleOrderRow | null>(null);
 
   // New Sale POS Drawer
   const [posOpen, setPosOpen] = useState(false);
@@ -332,7 +336,7 @@ export default function SalesClient({
   }
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6">
+    <div className="max-w-5xl mx-auto space-y-6 pb-8">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-fade-up">
         <div>
@@ -340,7 +344,7 @@ export default function SalesClient({
             Sales &amp; Profit Ledger
           </h1>
           <p className="text-sm text-slate-400 mt-0.5">
-            Track collected cash, unpaid credit dues, and export customer
+            Track collected cash, unpaid credit dues, returns, and customer
             vouchers
           </p>
         </div>
@@ -413,7 +417,7 @@ export default function SalesClient({
                 periodProfit >= 0 ? "text-emerald-400" : "text-rose-400"
               }`}
             >
-              {periodProfit >= 0 ? "+" : ""}
+              {periodProfit > 0 ? "+" : ""}
               {formatMMK(periodProfit)}
             </p>
           </CardContent>
@@ -522,6 +526,12 @@ export default function SalesClient({
               0,
               order.totalAmount - order.paidAmount,
             );
+            const hasReturnedItems = order.items.some(
+              (it) => (it.returnedQty ?? 0) > 0,
+            );
+            const canReturnMore = order.items.some(
+              (it) => it.quantity - (it.returnedQty ?? 0) > 0,
+            );
 
             return (
               <Card
@@ -573,9 +583,17 @@ export default function SalesClient({
                           Deli: {formatMMK(order.deliveryFee)}
                         </Badge>
                       )}
+                      {hasReturnedItems && (
+                        <Badge
+                          variant="outline"
+                          className="text-[10px] bg-amber-500/15 text-amber-300 border-amber-500/35"
+                        >
+                          Returned
+                        </Badge>
+                      )}
                     </div>
 
-                    <div className="flex items-center gap-2 self-end sm:self-auto">
+                    <div className="flex flex-wrap items-center gap-1.5 self-end sm:self-auto">
                       <div className="text-right mr-1">
                         <p className="font-mono font-bold text-base text-white">
                           {formatMMK(order.totalAmount)}
@@ -593,11 +611,23 @@ export default function SalesClient({
                                 : "text-rose-400"
                             }`}
                           >
-                            {order.profit >= 0 ? "+" : ""}
+                            {order.profit > 0 ? "+" : ""}
                             {formatMMK(order.profit)} profit
                           </span>
                         </div>
                       </div>
+
+                      {canReturnMore && (
+                        <button
+                          type="button"
+                          onClick={() => setReturnOrder(order)}
+                          className="px-2.5 py-2 text-xs font-semibold rounded-xl bg-[#0F121D] hover:bg-[#232940] text-amber-300 border border-[#2C334D] hover:border-amber-500/45 inline-flex items-center gap-1 transition-colors"
+                          title="Partial or Full Sales Return"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>Return</span>
+                        </button>
+                      )}
 
                       <button
                         type="button"
@@ -638,8 +668,9 @@ export default function SalesClient({
                   {/* Line Items Summary */}
                   <div className="pt-2.5 border-t border-[#252B42] space-y-1.5">
                     {order.items.map((it) => {
-                      const lineProfit =
-                        (it.unitPrice - it.unitCost) * it.quantity;
+                      const ret = it.returnedQty ?? 0;
+                      const netQty = Math.max(0, it.quantity - ret);
+                      const lineProfit = (it.unitPrice - it.unitCost) * netQty;
                       return (
                         <div
                           key={it.id}
@@ -648,8 +679,13 @@ export default function SalesClient({
                           <span className="text-slate-200 truncate">
                             {it.productName}{" "}
                             <span className="font-mono text-slate-400">
-                              ×{it.quantity} {it.unit || "pcs"}
+                              ×{netQty} {it.unit || "pcs"}
                             </span>
+                            {ret > 0 && (
+                              <span className="ml-1.5 font-mono text-[11px] text-amber-300">
+                                (Returned: {ret})
+                              </span>
+                            )}
                           </span>
                           <div className="flex items-center gap-3 shrink-0 font-mono">
                             <span className="text-slate-400">
@@ -662,7 +698,7 @@ export default function SalesClient({
                                   : "text-rose-400"
                               }
                             >
-                              ({lineProfit >= 0 ? "+" : ""}
+                              ({lineProfit > 0 ? "+" : ""}
                               {formatMMK(lineProfit)})
                             </span>
                           </div>
@@ -878,7 +914,7 @@ export default function SalesClient({
                               : "text-rose-400"
                           }`}
                         >
-                          Item Profit: {lineProfit >= 0 ? "+" : ""}
+                          Item Profit: {lineProfit > 0 ? "+" : ""}
                           {formatMMK(lineProfit)}
                         </span>
                       </div>
@@ -1032,7 +1068,7 @@ export default function SalesClient({
                       : "text-rose-400"
                   }`}
                 >
-                  {cartEstimatedProfit >= 0 ? "+" : ""}
+                  {cartEstimatedProfit > 0 ? "+" : ""}
                   {formatMMK(cartEstimatedProfit)}
                 </span>
               </div>
@@ -1052,6 +1088,13 @@ export default function SalesClient({
           </form>
         )}
       </BottomDrawer>
+
+      {/* Partial Sales Return Modal */}
+      <SalesReturnModal
+        order={returnOrder}
+        todayISO={todayISO}
+        onClose={() => setReturnOrder(null)}
+      />
 
       {/* Customer Voucher Modal */}
       <ReceiptVoucherModal

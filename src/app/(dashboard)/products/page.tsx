@@ -23,22 +23,8 @@ export default async function ProductsPage() {
   ] = await Promise.all([
     prisma.product.findMany({
       where: { userId: user.id },
-      orderBy: { createdAt: "desc" },
-      include: {
-        category: { select: { id: true, name: true } },
-        _count: {
-          select: {
-            orderItems: { where: { order: { deletedAt: null } } },
-            stockIns: { where: { deletedAt: null } },
-            adjustments: {
-              where: {
-                deletedAt: null,
-                reason: { not: "OPENING_STOCK" },
-              },
-            },
-          },
-        },
-      },
+      orderBy: [{ isArchived: "asc" }, { name: "asc" }],
+      include: { category: { select: { id: true, name: true } } },
     }),
     prisma.productCategory.findMany({
       where: { isActive: true },
@@ -48,7 +34,7 @@ export default async function ProductsPage() {
     prisma.supplier.findMany({
       where: { userId: user.id, isArchived: false },
       orderBy: { name: "asc" },
-      select: { id: true, name: true },
+      select: { id: true, name: true, phone: true },
     }),
     prisma.stockIn.groupBy({
       by: ["productId"],
@@ -99,10 +85,6 @@ export default async function ProductsPage() {
       (inMap.get(p.id) ?? 0) +
       (adjMap.get(p.id) ?? 0) -
       (soldMap.get(p.id) ?? 0);
-
-    const linkedCount =
-      p._count.orderItems + p._count.stockIns + p._count.adjustments;
-
     return {
       id: p.id,
       name: p.name,
@@ -114,7 +96,7 @@ export default async function ProductsPage() {
       minStock: p.minStock,
       isArchived: p.isArchived,
       currentStock,
-      linkedCount,
+      stockValue: Math.max(0, currentStock) * p.defaultCostPrice,
     };
   });
 
@@ -127,9 +109,10 @@ export default async function ProductsPage() {
       productName: si.product.name,
       unit: si.product.unit || "pcs",
       quantity: si.quantity,
+      unitCost: si.unitCost,
+      totalCost: si.totalCost,
       reason: "STOCK_IN",
       supplierName: si.supplier.name,
-      unitCost: si.unitCost,
       note: si.note,
     })),
     ...recentAdjustments.map((adj) => ({
@@ -140,16 +123,18 @@ export default async function ProductsPage() {
       productName: adj.product.name,
       unit: adj.product.unit || "pcs",
       quantity: adj.quantity,
+      unitCost: null,
+      totalCost: null,
       reason: adj.reason,
       supplierName: null,
-      unitCost: null,
       note: adj.note,
     })),
-  ].sort((a, b) =>
-    a.date === b.date
-      ? b.createdAt.localeCompare(a.createdAt)
-      : b.date.localeCompare(a.date),
-  );
+  ]
+    .sort(
+      (a, b) =>
+        b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt),
+    )
+    .slice(0, 50);
 
   return (
     <ProductsClient

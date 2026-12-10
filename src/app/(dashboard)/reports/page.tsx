@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { getTodayYangonISO } from "@/lib/date";
 import { PAYMENT_METHODS } from "@/lib/constants";
 import ReportsClient, {
-  PnLReportData,
+  type PnLReportData,
 } from "@/components/reports/ReportsClient";
 
 export default async function ReportsPage({
@@ -100,21 +100,25 @@ export default async function ReportsPage({
     totalUnpaidDue += Math.max(0, o.totalAmount - o.paidAmount);
 
     for (const it of o.items) {
-      const itemCost = it.unitCost * it.quantity;
+      const netQty = Math.max(0, it.quantity - it.returnedQty);
+      const itemCost = it.unitCost * netQty;
+      const itemRevenue = netQty * it.unitPrice;
       totalCogs += itemCost;
 
-      const existing = productPerfMap.get(it.productId) ?? {
-        productId: it.productId,
-        name: it.product.name,
-        unit: it.product.unit || "pcs",
-        qtySold: 0,
-        revenue: 0,
-        profit: 0,
-      };
-      existing.qtySold += it.quantity;
-      existing.revenue += it.total;
-      existing.profit += it.total - itemCost;
-      productPerfMap.set(it.productId, existing);
+      if (netQty > 0) {
+        const existing = productPerfMap.get(it.productId) ?? {
+          productId: it.productId,
+          name: it.product.name,
+          unit: it.product.unit || "pcs",
+          qtySold: 0,
+          revenue: 0,
+          profit: 0,
+        };
+        existing.qtySold += netQty;
+        existing.revenue += itemRevenue;
+        existing.profit += itemRevenue - itemCost;
+        productPerfMap.set(it.productId, existing);
+      }
     }
   }
 
@@ -132,7 +136,6 @@ export default async function ReportsPage({
   );
   const netProfit = grossProfit - totalExpenses - totalWriteOffLoss;
 
-  // Channel collections in this date range
   const channelMap = new Map<string, number>();
   for (const p of customerPayments) {
     channelMap.set(

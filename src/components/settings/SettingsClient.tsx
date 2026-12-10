@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import {
   updateShopProfileAction,
   changeOwnPasswordAction,
+  updateAccountingLockAction,
 } from "@/actions/settings.actions";
 import { exportAccountingExcelAction } from "@/actions/export.actions";
 import {
@@ -19,6 +20,8 @@ import {
   CheckCircle2,
   FileSpreadsheet,
   Download,
+  Lock,
+  Unlock,
 } from "lucide-react";
 
 type ProfileData = {
@@ -31,9 +34,11 @@ type ProfileData = {
 
 export default function SettingsClient({
   initialProfile,
+  accountingLockDate,
   todayISO,
 }: {
   initialProfile: ProfileData;
+  accountingLockDate: string | null;
   todayISO: string;
 }) {
   const [name, setName] = useState(initialProfile.name);
@@ -47,6 +52,12 @@ export default function SettingsClient({
   const [exportMode, setExportMode] = useState<"MONTH" | "ALL">("MONTH");
   const [exportMonth, setExportMonth] = useState(todayISO.slice(0, 7));
   const [exporting, setExporting] = useState(false);
+
+  // Month-End Period Lock State
+  const [lockDate, setLockDate] = useState<string | null>(accountingLockDate);
+  const [lockDateInput, setLockDateInput] = useState<string>(
+    accountingLockDate ?? "",
+  );
 
   // Password Change State
   const [currentPassword, setCurrentPassword] = useState("");
@@ -105,6 +116,24 @@ export default function SettingsClient({
     }
   }
 
+  function handleLockLastMonth() {
+    const [y, m] = todayISO.split("-").map(Number);
+    const lastDayPrevMonth = new Date(Date.UTC(y, m - 1, 0))
+      .toISOString()
+      .slice(0, 10);
+    setLockDateInput(lastDayPrevMonth);
+
+    startTransition(async () => {
+      const res = await updateAccountingLockAction(lastDayPrevMonth);
+      if (res?.error) {
+        toast.error(res.error);
+      } else {
+        setLockDate(lastDayPrevMonth);
+        toast.success(`Locked closed month up to ${lastDayPrevMonth}`);
+      }
+    });
+  }
+
   function handleChangePassword(e: React.FormEvent) {
     e.preventDefault();
     if (newPassword !== confirmNewPassword) {
@@ -129,14 +158,14 @@ export default function SettingsClient({
   }
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
+    <div className="max-w-4xl mx-auto space-y-6 pb-8">
       <div className="animate-fade-up">
         <h1 className="text-2xl font-bold tracking-tight text-white">
           Shop &amp; Voucher Settings
         </h1>
         <p className="text-sm text-slate-400 mt-0.5">
-          Customize customer receipts, download monthly closing Excel reports,
-          and manage security
+          Download monthly closing Excel reports, lock closed periods, and
+          customize receipts
         </p>
       </div>
 
@@ -211,6 +240,99 @@ export default function SettingsClient({
               {exporting ? "Generating Excel..." : "Download Excel (.xlsx)"}
             </span>
           </button>
+        </div>
+      </div>
+
+      {/* Month-End Period Lock Card */}
+      <div className="bg-[#171B2B] border border-amber-500/35 rounded-3xl p-5 sm:p-6 space-y-4 animate-fade-up delay-100">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#252B42]">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-400">
+              <Lock className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="font-bold text-base text-white">
+                Month-End Period Lock (လချုပ်စာရင်း ပိတ်သိမ်းခြင်း)
+              </h2>
+              <p className="text-xs text-slate-400">
+                Prevent adding, editing, or voiding records on or before the
+                locked date
+              </p>
+            </div>
+          </div>
+
+          <span
+            className={`text-xs font-mono font-bold px-3 py-1 rounded-full border self-start sm:self-auto ${
+              lockDate
+                ? "bg-amber-500/15 text-amber-300 border-amber-500/40"
+                : "bg-emerald-500/15 text-emerald-300 border-emerald-500/40"
+            }`}
+          >
+            {lockDate ? `Locked ≤ ${lockDate}` : "All Periods Open"}
+          </span>
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="date"
+              value={lockDateInput}
+              onChange={(e) => setLockDateInput(e.target.value)}
+              className="px-3.5 py-2 bg-[#0E111B] border border-[#2B324B] rounded-2xl font-mono text-xs sm:text-sm text-slate-100 focus:outline-none focus:border-amber-500"
+            />
+
+            <button
+              type="button"
+              disabled={isPending || !lockDateInput}
+              onClick={() =>
+                startTransition(async () => {
+                  const res = await updateAccountingLockAction(lockDateInput);
+                  if (res?.error) {
+                    toast.error(res.error);
+                  } else {
+                    setLockDate(lockDateInput);
+                    toast.success(`Books locked up to ${lockDateInput}`);
+                  }
+                })
+              }
+              className="px-4 py-2 bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white text-xs font-semibold rounded-2xl inline-flex items-center gap-1.5 transition-all"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              <span>Lock Up To Date</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={isPending}
+              onClick={handleLockLastMonth}
+              className="px-3.5 py-2 bg-[#0E111B] hover:bg-[#232940] text-amber-300 border border-amber-500/35 text-xs font-semibold rounded-2xl transition-all"
+            >
+              Lock Last Month
+            </button>
+          </div>
+
+          {lockDate && (
+            <button
+              type="button"
+              disabled={isPending}
+              onClick={() =>
+                startTransition(async () => {
+                  const res = await updateAccountingLockAction(null);
+                  if (res?.error) {
+                    toast.error(res.error);
+                  } else {
+                    setLockDate(null);
+                    setLockDateInput("");
+                    toast.success("All accounting periods unlocked");
+                  }
+                })
+              }
+              className="px-3.5 py-2 bg-[#0E111B] hover:bg-[#232940] text-slate-300 border border-[#2C334D] text-xs font-semibold rounded-2xl inline-flex items-center gap-1.5 self-start sm:self-auto transition-all"
+            >
+              <Unlock className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Unlock All</span>
+            </button>
+          )}
         </div>
       </div>
 

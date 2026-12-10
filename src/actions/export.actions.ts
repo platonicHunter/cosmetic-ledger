@@ -31,9 +31,9 @@ function buildStyledSheet(
     sumKeys?: string[];
     highlightRow?: (
       rowValues: Record<string, string | number>,
-      row: ExcelJS.Row
+      row: ExcelJS.Row,
     ) => void;
-  }
+  },
 ) {
   const ws = wb.addWorksheet(sheetName, {
     views: [{ state: "frozen", ySplit: 4 }],
@@ -48,7 +48,6 @@ function buildStyledSheet(
   const colCount = columns.length;
   const lastColLetter = ws.getColumn(colCount).letter;
 
-  // Row 1: Title Banner
   ws.mergeCells(`A1:${lastColLetter}1`);
   const titleCell = ws.getCell("A1");
   titleCell.value = title;
@@ -61,12 +60,11 @@ function buildStyledSheet(
   titleCell.fill = {
     type: "pattern",
     pattern: "solid",
-    fgColor: { argb: "FF881337" }, // Deep Rose
+    fgColor: { argb: "FF881337" },
   };
   titleCell.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
   ws.getRow(1).height = 32;
 
-  // Row 2: Subtitle / Period Banner
   ws.mergeCells(`A2:${lastColLetter}2`);
   const subCell = ws.getCell("A2");
   subCell.value = subtitle;
@@ -78,20 +76,17 @@ function buildStyledSheet(
   subCell.fill = {
     type: "pattern",
     pattern: "solid",
-    fgColor: { argb: "FF1E293B" }, // Slate 800
+    fgColor: { argb: "FF1E293B" },
   };
   subCell.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
   ws.getRow(2).height = 24;
 
-  // Row 3: Spacer
   ws.getRow(3).height = 8;
 
-  // Set column widths
   columns.forEach((col, idx) => {
     ws.getColumn(idx + 1).width = col.width;
   });
 
-  // Row 4: Table Headers
   const headerRow = ws.getRow(4);
   headerRow.height = 30;
   columns.forEach((col, idx) => {
@@ -106,7 +101,7 @@ function buildStyledSheet(
     cell.fill = {
       type: "pattern",
       pattern: "solid",
-      fgColor: { argb: "FF0F172A" }, // Slate 900
+      fgColor: { argb: "FF0F172A" },
     };
     cell.alignment = {
       vertical: "middle",
@@ -121,12 +116,11 @@ function buildStyledSheet(
     };
   });
 
-  // Data Rows (starting Row 5)
   const startRow = 5;
   rows.forEach((data, rIdx) => {
     const row = ws.getRow(startRow + rIdx);
     const hasLongText = columns.some(
-      (c) => c.wrap && String(data[c.key] ?? "").length > 26
+      (c) => c.wrap && String(data[c.key] ?? "").length > 26,
     );
     row.height = hasLongText ? 38 : 26;
 
@@ -166,7 +160,6 @@ function buildStyledSheet(
     }
   });
 
-  // Optional TOTAL row with Excel =SUM() formulas
   if (rows.length > 0 && options?.sumKeys && options.sumKeys.length > 0) {
     const endRow = startRow + rows.length - 1;
     const totalRow = ws.getRow(endRow + 1);
@@ -179,7 +172,9 @@ function buildStyledSheet(
       if (cIdx === 0) {
         cell.value = "TOTAL";
       } else if (options.sumKeys?.includes(col.key)) {
-        cell.value = { formula: `SUM(${colLetter}${startRow}:${colLetter}${endRow})` };
+        cell.value = {
+          formula: `SUM(${colLetter}${startRow}:${colLetter}${endRow})`,
+        };
         cell.numFmt = col.numFmt ?? "#,##0";
       } else {
         cell.value = "";
@@ -214,7 +209,7 @@ function buildStyledSheet(
 
 export async function exportAccountingExcelAction(input: {
   mode: "MONTH" | "ALL";
-  month?: string; // "YYYY-MM"
+  month?: string;
 }) {
   const user = await requireUser();
   const todayISO = getTodayYangonISO();
@@ -336,7 +331,6 @@ export async function exportAccountingExcelAction(input: {
     ? supplierPayments.filter((p) => p.date.startsWith(targetMonth))
     : supplierPayments;
 
-  // All-time Stock Calculation
   const inQtyMap = new Map<string, number>();
   for (const si of allStockIns) {
     inQtyMap.set(si.productId, (inQtyMap.get(si.productId) ?? 0) + si.quantity);
@@ -345,14 +339,14 @@ export async function exportAccountingExcelAction(input: {
   for (const adj of allAdjustments) {
     adjQtyMap.set(
       adj.productId,
-      (adjQtyMap.get(adj.productId) ?? 0) + adj.quantity
+      (adjQtyMap.get(adj.productId) ?? 0) + adj.quantity,
     );
   }
   const soldQtyMap = new Map(
-    allOrderItems.map((o) => [o.productId, o._sum.quantity ?? 0])
+    allOrderItems.map((o) => [o.productId, o._sum.quantity ?? 0]),
   );
 
-  // 1. Inventory Rows (Mobile-first column priority: Name, Stock, Sell, Cost, Value)
+  // 1. Inventory Rows
   const inventoryRows = products.map((p) => {
     const currentStock =
       (inQtyMap.get(p.id) ?? 0) +
@@ -376,7 +370,7 @@ export async function exportAccountingExcelAction(input: {
     .filter((r) => r.status === "Active")
     .reduce((s, r) => s + r.valuation, 0);
 
-  // 2. Sales Ledger Rows (Mobile-first: Date, Customer, Total, Paid, Due, Profit)
+  // 2. Sales Ledger Rows (Net of Sales Returns)
   let totalSalesRevenue = 0;
   let totalCollectedSales = 0;
   let totalUnpaidSales = 0;
@@ -384,11 +378,20 @@ export async function exportAccountingExcelAction(input: {
   let totalGrossProfit = 0;
 
   const salesRows = orders.map((o) => {
-    const cogs = o.items.reduce((s, it) => s + it.unitCost * it.quantity, 0);
-    const grossProfit = o.totalAmount - cogs;
+    const cogs = o.items.reduce(
+      (s, it) => s + it.unitCost * Math.max(0, it.quantity - it.returnedQty),
+      0,
+    );
+    const netProductRev = Math.max(0, o.subtotal - o.discount);
+    const grossProfit = netProductRev - cogs;
     const due = Math.max(0, o.totalAmount - o.paidAmount);
     const itemSummary = o.items
-      .map((it) => `${it.product.name} ×${it.quantity}`)
+      .map((it) => {
+        const netQty = Math.max(0, it.quantity - it.returnedQty);
+        return `${it.product.name} ×${netQty}${
+          it.returnedQty > 0 ? ` (-${it.returnedQty} ret)` : ""
+        }`;
+      })
       .join(", ");
 
     totalSalesRevenue += o.totalAmount;
@@ -442,7 +445,7 @@ export async function exportAccountingExcelAction(input: {
     })),
   ].sort((a, b) => a.date.localeCompare(b.date));
 
-  // 4. Customers & Suppliers Ledger (Mobile-first: Type, Name, Remaining Due)
+  // 4. Customers & Suppliers Ledger
   const customerRows = customers.map((c) => {
     const custOrders = allOrdersForCust.filter((o) => o.customerId === c.id);
     const billed = custOrders.reduce((s, o) => s + o.totalAmount, 0);
@@ -511,11 +514,14 @@ export async function exportAccountingExcelAction(input: {
     })),
     ...periodCustPayments.map((cp) => ({
       date: cp.date,
-      category: "Customer In",
-      description: `Received from ${cp.customer.name}`,
+      category: cp.amount < 0 ? "Sales Return Refund" : "Customer In",
+      description:
+        cp.amount < 0
+          ? `Refunded to ${cp.customer.name}`
+          : `Received from ${cp.customer.name}`,
       amount: cp.amount,
-      from: "-",
-      to: cp.paymentMethod,
+      from: cp.amount < 0 ? cp.paymentMethod : "-",
+      to: cp.amount >= 0 ? cp.paymentMethod : "-",
       note: cp.note ?? "",
     })),
     ...periodSupPayments.map((sp) => ({
@@ -534,8 +540,8 @@ export async function exportAccountingExcelAction(input: {
         cb.type === "CAPITAL_IN"
           ? "Owner Capital In"
           : cb.type === "OWNER_DRAWING"
-          ? "Owner Drawing"
-          : "Wallet Transfer",
+            ? "Owner Drawing"
+            : "Wallet Transfer",
       amount: cb.type === "OWNER_DRAWING" ? -cb.amount : cb.amount,
       from: cb.fromMethod ?? "-",
       to: cb.toMethod ?? "-",
@@ -547,16 +553,13 @@ export async function exportAccountingExcelAction(input: {
   const totalPeriodExpenses = expenses.reduce((s, e) => s + e.amount, 0);
   const totalWriteOffLoss = periodAdjustments
     .filter((a) => a.reason === "DAMAGED" || a.reason === "EXPIRED")
-    .reduce(
-      (s, a) => s + Math.abs(a.quantity) * a.product.defaultCostPrice,
-      0
-    );
+    .reduce((s, a) => s + Math.abs(a.quantity) * a.product.defaultCostPrice, 0);
   const netProfit = totalGrossProfit - totalPeriodExpenses - totalWriteOffLoss;
 
   const summaryRows: Record<string, string | number>[] = [
     {
       section: "PROFIT & LOSS",
-      metric: "Total Sales Revenue (စုစုပေါင်း ရောင်းရငွေ)",
+      metric: "Total Billed Sales (စုစုပေါင်း ရောင်းရငွေ)",
       amount: totalSalesRevenue,
     },
     {
@@ -596,7 +599,7 @@ export async function exportAccountingExcelAction(input: {
     },
     {
       section: "BALANCES",
-      metric: "Current Stock Valuation (လက်ရှိ Stock တန်ဖိုး)",
+      metric: "Current Stock Valuation - WAC (လက်ရှိ Stock တန်ဖိုး)",
       amount: totalInventoryValuation,
     },
     {
@@ -611,12 +614,10 @@ export async function exportAccountingExcelAction(input: {
     },
   ];
 
-  // Create Styled Workbook
   const wb = new ExcelJS.Workbook();
   wb.creator = user.name;
   wb.created = new Date();
 
-  // Sheet 1: Summary
   buildStyledSheet(
     wb,
     "Summary",
@@ -624,7 +625,12 @@ export async function exportAccountingExcelAction(input: {
     `${periodLabel}  •  Exported on ${todayISO}`,
     [
       { header: "Section", key: "section", width: 15 },
-      { header: "စာရင်းခေါင်းစဉ် (Metric)", key: "metric", width: 34, wrap: true },
+      {
+        header: "စာရင်းခေါင်းစဉ် (Metric)",
+        key: "metric",
+        width: 34,
+        wrap: true,
+      },
       { header: "ပမာဏ (MMK)", key: "amount", width: 18, numFmt: "#,##0" },
     ],
     summaryRows,
@@ -647,10 +653,9 @@ export async function exportAccountingExcelAction(input: {
           });
         }
       },
-    }
+    },
   );
 
-  // Sheet 2: Sales Ledger
   buildStyledSheet(
     wb,
     "Sales Ledger",
@@ -685,21 +690,20 @@ export async function exportAccountingExcelAction(input: {
           };
         }
       },
-    }
+    },
   );
 
-  // Sheet 3: Inventory
   buildStyledSheet(
     wb,
     "Inventory",
-    `${user.name} — Product Inventory & Valuation`,
+    `${user.name} — Product Inventory & Valuation (WAC)`,
     `As of ${todayISO}  •  ${inventoryRows.length} Products`,
     [
       { header: "Product Name", key: "name", width: 24, wrap: true },
       { header: "Stock", key: "stock", width: 10, numFmt: "#,##0" },
       { header: "Unit", key: "unit", width: 9, align: "center" },
       { header: "Sell Price", key: "sellPrice", width: 14, numFmt: "#,##0" },
-      { header: "Cost Price", key: "costPrice", width: 14, numFmt: "#,##0" },
+      { header: "Avg Cost", key: "costPrice", width: 14, numFmt: "#,##0" },
       { header: "Stock Value", key: "valuation", width: 16, numFmt: "#,##0" },
       { header: "Category", key: "category", width: 16, wrap: true },
       { header: "Status", key: "status", width: 11, align: "center" },
@@ -720,14 +724,13 @@ export async function exportAccountingExcelAction(input: {
           };
         }
       },
-    }
+    },
   );
 
-  // Sheet 4: Stock Movements
   buildStyledSheet(
     wb,
     "Stock Movements",
-    `${user.name} — Stock-In & Adjustments`,
+    `${user.name} — Stock-In, Returns & Adjustments`,
     `${periodLabel}  •  ${movementRows.length} Entries`,
     [
       { header: "Date", key: "date", width: 12 },
@@ -741,10 +744,9 @@ export async function exportAccountingExcelAction(input: {
       { header: "Note", key: "note", width: 20, wrap: true },
     ],
     movementRows,
-    { sumKeys: ["totalValue"] }
+    { sumKeys: ["totalValue"] },
   );
 
-  // Sheet 5: Customers & Suppliers
   buildStyledSheet(
     wb,
     "Customers & Suppliers",
@@ -773,26 +775,25 @@ export async function exportAccountingExcelAction(input: {
           };
         }
       },
-    }
+    },
   );
 
-  // Sheet 6: Expenses & Cashbook
   buildStyledSheet(
     wb,
     "Expenses & Cashbook",
-    `${user.name} — Expenses & Wallet Cashbook`,
+    `${user.name} — Expenses, Refunds & Wallet Cashbook`,
     `${periodLabel}  •  ${expenseAndCashRows.length} Movements`,
     [
       { header: "Date", key: "date", width: 12 },
       { header: "Description", key: "description", width: 24, wrap: true },
       { header: "Amount (MMK)", key: "amount", width: 16, numFmt: "#,##0" },
-      { header: "Category", key: "category", width: 15 },
+      { header: "Category", key: "category", width: 17 },
       { header: "From", key: "from", width: 11, align: "center" },
       { header: "To", key: "to", width: 11, align: "center" },
       { header: "Note", key: "note", width: 22, wrap: true },
     ],
     expenseAndCashRows,
-    { sumKeys: ["amount"] }
+    { sumKeys: ["amount"] },
   );
 
   const rawBuffer = await wb.xlsx.writeBuffer();

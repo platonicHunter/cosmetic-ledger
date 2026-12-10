@@ -4,8 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
-import { ADJUSTMENT_REASONS } from "@/lib/constants";
-import { getTodayYangonISO } from "@/lib/date";
+import { assertDateUnlocked } from "@/lib/period-lock";
 
 async function requireUser() {
   const user = await getCurrentUser();
@@ -13,71 +12,60 @@ async function requireUser() {
   return user;
 }
 
-const productSchema = z.object({
+const createProductSchema = z.object({
   name: z.string().trim().min(1, "Product name is required"),
   categoryId: z.string().trim().optional(),
-  unit: z.string().trim().min(1, "Unit is required").default("pcs"),
-  date: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date")
-    .optional(),
-  defaultCostPrice: z.coerce
-    .number()
-    .int()
-    .min(0, "Cost price cannot be negative"),
-  defaultSellPrice: z.coerce
-    .number()
-    .int()
-    .min(0, "Sell price cannot be negative"),
+  unit: z.string().trim().min(1).default("pcs"),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  defaultCostPrice: z.coerce.number().int().min(0),
+  defaultSellPrice: z.coerce.number().int().min(0),
   minStock: z.coerce.number().int().min(0).default(2),
-  openingStock: z.coerce.number().int().min(0).optional(),
+  openingStock: z.coerce.number().int().min(0).default(0),
 });
 
 export async function createProductAction(
-  input: z.input<typeof productSchema>,
+  input: z.input<typeof createProductSchema>,
 ) {
   const user = await requireUser();
-  const parsed = productSchema.safeParse(input);
-  if (!parsed.success) {
-    return { error: parsed.error.issues[0].message };
-  }
+  const parsed = createProductSchema.safeParse(input);
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
 
-  const existing = await prisma.product.findUnique({
-    where: { userId_name: { userId: user.id, name: parsed.data.name } },
-  });
-  if (existing) {
-    return { error: "A product with this name already exists" };
-  }
+  try {
+    if (parsed.data.openingStock > 0) {
+      await assertDateUnlocked(user.id, parsed.data.date);
+    }
 
-  const entryDate = parsed.data.date || getTodayYangonISO();
-
-  await prisma.$transaction(async (tx) => {
-    const product = await tx.product.create({
-      data: {
-        userId: user.id,
-        categoryId: parsed.data.categoryId || null,
-        name: parsed.data.name,
-        unit: parsed.data.unit || "pcs",
-        defaultCostPrice: parsed.data.defaultCostPrice,
-        defaultSellPrice: parsed.data.defaultSellPrice,
-        minStock: parsed.data.minStock,
-        createdAt: new Date(`${entryDate}T12:00:00+06:30`),
-      },
-    });
-
-    if (parsed.data.openingStock && parsed.data.openingStock > 0) {
-      await tx.stockAdjustment.create({
+    await prisma.$transaction(async (tx) => {
+      const product = await tx.product.create({
         data: {
           userId: user.id,
-          productId: product.id,
-          date: entryDate,
-          quantity: parsed.data.openingStock,
-          reason: "OPENING_STOCK",
-          note: "Initial opening stock",
+          name: parsed.data.name,
+          categoryId: parsed.data.categoryId || null,
+          unit: parsed.data.unit,
+          defaultCostPrice: parsed.data.defaultCostPrice,
+          defaultSellPrice: parsed.data.defaultSellPrice,
+          minStock: parsed.data.minStock,
         },
       });
-    }
-  });
+
+      if (parsed.data.openingStock > 0) {
+        await tx.stockAdjustment.create({
+          data: {
+            userId: user.id,
+            productId: product.id,
+            date: parsed.data.date,
+            quantity: parsed.data.openingStock,
+            reason: "OPENING_STOCK",
+            note: "Initial opening stock",
+          },
+        });
+      }
+    });
+  } catch (err) {
+    return {
+      error: err instanceof Error ? err.message : "Failed to create product",
+    };
+  }
 
   revalidatePath("/products");
   revalidatePath("/sales");
@@ -85,40 +73,34 @@ export async function createProductAction(
   return { success: true };
 }
 
+const updateProductSchema = z.object({
+  name: z.string().trim().min(1, "Product name is required"),
+  categoryId: z.string().trim().optional(),
+  unit: z.string().trim().min(1).default("pcs"),
+  defaultCostPrice: z.coerce.number().int().min(0),
+  defaultSellPrice: z.coerce.number().int().min(0),
+  minStock: z.coerce.number().int().min(0).default(2),
+});
+
 export async function updateProductAction(
   productId: string,
-  input: Omit<z.input<typeof productSchema>, "openingStock" | "date">,
+  input: z.input<typeof updateProductSchema>,
 ) {
   const user = await requireUser();
-  const parsed = productSchema
-    .omit({ openingStock: true, date: true })
-    .safeParse(input);
-  if (!parsed.success) {
-    return { error: parsed.error.issues[0].message };
-  }
+  const parsed = updateProductSchema.safeParse(input);
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
 
-  const product = await prisma.product.findFirst({
+  const existing = await prisma.product.findFirst({
     where: { id: productId, userId: user.id },
   });
-  if (!product) return { error: "Product not found" };
-
-  const conflict = await prisma.product.findFirst({
-    where: {
-      userId: user.id,
-      name: parsed.data.name,
-      NOT: { id: productId },
-    },
-  });
-  if (conflict) {
-    return { error: "Another product already uses this name" };
-  }
+  if (!existing) return { error: "Product not found" };
 
   await prisma.product.update({
     where: { id: productId },
     data: {
       name: parsed.data.name,
       categoryId: parsed.data.categoryId || null,
-      unit: parsed.data.unit || "pcs",
+      unit: parsed.data.unit,
       defaultCostPrice: parsed.data.defaultCostPrice,
       defaultSellPrice: parsed.data.defaultSellPrice,
       minStock: parsed.data.minStock,
@@ -133,17 +115,18 @@ export async function updateProductAction(
 
 export async function toggleArchiveProductAction(productId: string) {
   const user = await requireUser();
-  const product = await prisma.product.findFirst({
+  const existing = await prisma.product.findFirst({
     where: { id: productId, userId: user.id },
   });
-  if (!product) return { error: "Product not found" };
+  if (!existing) return { error: "Product not found" };
 
   await prisma.product.update({
     where: { id: productId },
-    data: { isArchived: !product.isArchived },
+    data: { isArchived: !existing.isArchived },
   });
 
   revalidatePath("/products");
+  revalidatePath("/sales");
   return { success: true };
 }
 
@@ -157,58 +140,45 @@ export async function deleteProductAction(productId: string) {
           orderItems: { where: { order: { deletedAt: null } } },
           stockIns: { where: { deletedAt: null } },
           adjustments: {
-            where: {
-              deletedAt: null,
-              reason: { not: "OPENING_STOCK" },
-            },
+            where: { deletedAt: null, reason: { not: "OPENING_STOCK" } },
           },
         },
       },
     },
   });
 
-  if (!product) {
-    return { error: "Product not found" };
-  }
-
-  if (!product.isArchived) {
-    return { error: "Archive this product first before deleting" };
-  }
-
-  const activeSales = product._count.orderItems;
-  const activeStockIns = product._count.stockIns;
-  const activeAdjustments = product._count.adjustments;
-
-  if (activeSales > 0 || activeStockIns > 0 || activeAdjustments > 0) {
-    const reasons: string[] = [];
-    if (activeSales > 0) reasons.push(`Sales (${activeSales})`);
-    if (activeStockIns > 0) reasons.push(`Stock-In (${activeStockIns})`);
-    if (activeAdjustments > 0)
-      reasons.push(`Stock Adjustment (${activeAdjustments})`);
-
+  if (!product) return { error: "Product not found" };
+  const linked =
+    product._count.orderItems +
+    product._count.stockIns +
+    product._count.adjustments;
+  if (linked > 0) {
     return {
-      error: `ဖျက်၍မရသေးပါ — ${reasons.join(", ")} မှတ်တမ်းများ ရှိနေပါသည်။ Stock Movements သို့မဟုတ် Sales တွင် အရင် Void လုပ်ပါ။`,
+      error:
+        "အရောင်း/အဝယ် မှတ်တမ်းရှိပြီးသား ပစ္စည်းကို ဖျက်၍မရပါ — Archive လုပ်ထားနိုင်ပါသည်",
     };
   }
 
-  await prisma.product.delete({
-    where: { id: productId },
+  await prisma.$transaction(async (tx) => {
+    await tx.stockAdjustment.deleteMany({
+      where: { productId, userId: user.id },
+    });
+    await tx.product.delete({ where: { id: productId } });
   });
 
   revalidatePath("/products");
   revalidatePath("/sales");
-  revalidatePath("/");
   return { success: true };
 }
 
 const stockInSchema = z.object({
-  supplierId: z.string().min(1, "Please select a supplier"),
-  productId: z.string().min(1, "Please select a product"),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date"),
+  supplierId: z.string().min(1, "Select a supplier"),
+  productId: z.string().min(1, "Select a product"),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   quantity: z.coerce.number().int().min(1, "Quantity must be at least 1"),
   unitCost: z.coerce.number().int().min(0, "Unit cost cannot be negative"),
   note: z.string().trim().optional(),
-  updateDefaultCost: z.boolean().optional(),
+  costMode: z.enum(["WAC", "LATEST", "KEEP"]).default("WAC"),
 });
 
 export async function createStockInAction(
@@ -216,49 +186,98 @@ export async function createStockInAction(
 ) {
   const user = await requireUser();
   const parsed = stockInSchema.safeParse(input);
-  if (!parsed.success) {
-    return { error: parsed.error.issues[0].message };
-  }
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
 
-  const [supplier, product] = await Promise.all([
-    prisma.supplier.findFirst({
-      where: { id: parsed.data.supplierId, userId: user.id },
-    }),
-    prisma.product.findFirst({
-      where: { id: parsed.data.productId, userId: user.id },
-    }),
-  ]);
+  try {
+    await assertDateUnlocked(user.id, parsed.data.date);
 
-  if (!supplier) return { error: "Selected supplier was not found" };
-  if (!product) return { error: "Selected product was not found" };
-
-  const totalCost = parsed.data.quantity * parsed.data.unitCost;
-
-  await prisma.$transaction(async (tx) => {
-    await tx.stockIn.create({
-      data: {
-        userId: user.id,
-        supplierId: supplier.id,
-        productId: product.id,
-        date: parsed.data.date,
-        quantity: parsed.data.quantity,
-        unitCost: parsed.data.unitCost,
-        totalCost,
-        note: parsed.data.note || null,
-      },
-    });
-
-    if (parsed.data.updateDefaultCost) {
-      await tx.product.update({
-        where: { id: product.id },
-        data: { defaultCostPrice: parsed.data.unitCost },
+    await prisma.$transaction(async (tx) => {
+      const product = await tx.product.findFirst({
+        where: { id: parsed.data.productId, userId: user.id },
       });
-    }
-  });
+      if (!product) throw new Error("Product not found");
+
+      const [inSum, adjSum, soldSum] = await Promise.all([
+        tx.stockIn.aggregate({
+          where: {
+            userId: user.id,
+            productId: product.id,
+            deletedAt: null,
+          },
+          _sum: { quantity: true },
+        }),
+        tx.stockAdjustment.aggregate({
+          where: {
+            userId: user.id,
+            productId: product.id,
+            deletedAt: null,
+          },
+          _sum: { quantity: true },
+        }),
+        tx.orderItem.aggregate({
+          where: {
+            productId: product.id,
+            order: { userId: user.id, deletedAt: null },
+          },
+          _sum: { quantity: true },
+        }),
+      ]);
+
+      const currentStock = Math.max(
+        0,
+        (inSum._sum.quantity ?? 0) +
+          (adjSum._sum.quantity ?? 0) -
+          (soldSum._sum.quantity ?? 0),
+      );
+
+      const newQty = parsed.data.quantity;
+      const newUnitCost = parsed.data.unitCost;
+      const totalCost = newQty * newUnitCost;
+
+      await tx.stockIn.create({
+        data: {
+          userId: user.id,
+          supplierId: parsed.data.supplierId,
+          productId: product.id,
+          date: parsed.data.date,
+          quantity: newQty,
+          unitCost: newUnitCost,
+          totalCost,
+          note: parsed.data.note || null,
+        },
+      });
+
+      if (parsed.data.costMode === "WAC") {
+        const totalUnits = currentStock + newQty;
+        const wacCost =
+          totalUnits > 0
+            ? Math.round(
+                (currentStock * product.defaultCostPrice +
+                  newQty * newUnitCost) /
+                  totalUnits,
+              )
+            : newUnitCost;
+
+        await tx.product.update({
+          where: { id: product.id },
+          data: { defaultCostPrice: wacCost },
+        });
+      } else if (parsed.data.costMode === "LATEST") {
+        await tx.product.update({
+          where: { id: product.id },
+          data: { defaultCostPrice: newUnitCost },
+        });
+      }
+    });
+  } catch (err) {
+    return {
+      error: err instanceof Error ? err.message : "Failed to record stock-in",
+    };
+  }
 
   revalidatePath("/products");
   revalidatePath("/suppliers");
-  revalidatePath(`/suppliers/${supplier.id}`);
+  revalidatePath("/sales");
   revalidatePath("/");
   return { success: true };
 }
@@ -270,30 +289,33 @@ export async function deleteStockInAction(stockInId: string) {
   });
   if (!record) return { error: "Stock-in record not found" };
 
-  await prisma.stockIn.update({
-    where: { id: stockInId },
-    data: { deletedAt: new Date() },
-  });
+  try {
+    await assertDateUnlocked(user.id, record.date);
+    await prisma.stockIn.update({
+      where: { id: stockInId },
+      data: { deletedAt: new Date() },
+    });
+  } catch (err) {
+    return {
+      error: err instanceof Error ? err.message : "Failed to void stock-in",
+    };
+  }
 
   revalidatePath("/products");
   revalidatePath("/suppliers");
-  revalidatePath(`/suppliers/${record.supplierId}`);
+  revalidatePath("/sales");
+  revalidatePath("/");
   return { success: true };
 }
 
 const adjustmentSchema = z.object({
-  productId: z.string().min(1, "Please select a product"),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date"),
-  quantity: z.coerce.number().int().min(1, "Quantity must be at least 1"),
-  reason: z.enum([
-    "OPENING_STOCK",
-    "DAMAGED",
-    "EXPIRED",
-    "SELF_USE",
-    "GIFT",
-    "RETURN_IN",
-    "RETURN_OUT",
-  ]),
+  productId: z.string().min(1, "Select a product"),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  quantity: z.coerce
+    .number()
+    .int()
+    .refine((n) => n !== 0, "Quantity cannot be 0"),
+  reason: z.enum(["DAMAGED", "EXPIRED", "INTERNAL_USE", "CORRECTION"]),
   note: z.string().trim().optional(),
 });
 
@@ -302,31 +324,37 @@ export async function createStockAdjustmentAction(
 ) {
   const user = await requireUser();
   const parsed = adjustmentSchema.safeParse(input);
-  if (!parsed.success) {
-    return { error: parsed.error.issues[0].message };
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+
+  try {
+    await assertDateUnlocked(user.id, parsed.data.date);
+
+    const signedQty =
+      parsed.data.reason === "DAMAGED" ||
+      parsed.data.reason === "EXPIRED" ||
+      parsed.data.reason === "INTERNAL_USE"
+        ? -Math.abs(parsed.data.quantity)
+        : parsed.data.quantity;
+
+    await prisma.stockAdjustment.create({
+      data: {
+        userId: user.id,
+        productId: parsed.data.productId,
+        date: parsed.data.date,
+        quantity: signedQty,
+        reason: parsed.data.reason,
+        note: parsed.data.note || null,
+      },
+    });
+  } catch (err) {
+    return {
+      error: err instanceof Error ? err.message : "Failed to save adjustment",
+    };
   }
 
-  const product = await prisma.product.findFirst({
-    where: { id: parsed.data.productId, userId: user.id },
-  });
-  if (!product) return { error: "Selected product was not found" };
-
-  const meta = ADJUSTMENT_REASONS.find((r) => r.value === parsed.data.reason);
-  const signedQuantity =
-    (meta?.direction ?? -1) * Math.abs(parsed.data.quantity);
-
-  await prisma.stockAdjustment.create({
-    data: {
-      userId: user.id,
-      productId: product.id,
-      date: parsed.data.date,
-      quantity: signedQuantity,
-      reason: parsed.data.reason,
-      note: parsed.data.note || null,
-    },
-  });
-
   revalidatePath("/products");
+  revalidatePath("/sales");
+  revalidatePath("/reports");
   revalidatePath("/");
   return { success: true };
 }
@@ -338,12 +366,21 @@ export async function deleteStockAdjustmentAction(adjustmentId: string) {
   });
   if (!record) return { error: "Adjustment record not found" };
 
-  await prisma.stockAdjustment.update({
-    where: { id: adjustmentId },
-    data: { deletedAt: new Date() },
-  });
+  try {
+    await assertDateUnlocked(user.id, record.date);
+    await prisma.stockAdjustment.update({
+      where: { id: adjustmentId },
+      data: { deletedAt: new Date() },
+    });
+  } catch (err) {
+    return {
+      error: err instanceof Error ? err.message : "Failed to void adjustment",
+    };
+  }
 
   revalidatePath("/products");
+  revalidatePath("/sales");
+  revalidatePath("/reports");
   revalidatePath("/");
   return { success: true };
 }

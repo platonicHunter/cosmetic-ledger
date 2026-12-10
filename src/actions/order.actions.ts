@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { assertDateUnlocked } from "@/lib/period-lock";
 
 async function requireUser() {
   const user = await getCurrentUser();
@@ -38,49 +39,58 @@ export async function createSaleAction(
     return { error: parsed.error.issues[0].message };
   }
 
-  const productIds = [...new Set(parsed.data.items.map((i) => i.productId))];
-  const dbProducts = await prisma.product.findMany({
-    where: { userId: user.id, id: { in: productIds } },
-    select: { id: true, name: true, unit: true, defaultCostPrice: true },
-  });
-
-  if (dbProducts.length !== productIds.length) {
-    return { error: "One or more selected products could not be found" };
-  }
-
-  const productMap = new Map(dbProducts.map((p) => [p.id, p]));
-
-  const requestedMap = new Map<string, number>();
-  for (const item of parsed.data.items) {
-    requestedMap.set(
-      item.productId,
-      (requestedMap.get(item.productId) ?? 0) + item.quantity,
-    );
-  }
-
-  const lineItems = parsed.data.items.map((item) => {
-    const product = productMap.get(item.productId)!;
-    const total = item.quantity * item.unitPrice;
-    return {
-      productId: product.id,
-      quantity: item.quantity,
-      unitCost: product.defaultCostPrice,
-      unitPrice: item.unitPrice,
-      total,
-    };
-  });
-
-  const subtotal = lineItems.reduce((sum, item) => sum + item.total, 0);
-  const discount = Math.min(subtotal, parsed.data.discount);
-  const deliveryFee = Math.max(0, parsed.data.deliveryFee);
-  const totalAmount = Math.max(0, subtotal - discount + deliveryFee);
-  const paidAmount = Math.min(totalAmount, Math.max(0, parsed.data.paidAmount));
-  const status: "PAID" | "PARTIAL" | "UNPAID" =
-    paidAmount >= totalAmount ? "PAID" : paidAmount > 0 ? "PARTIAL" : "UNPAID";
-  const resolvedMethod =
-    paidAmount > 0 ? (parsed.data.paymentMethod ?? "CASH") : null;
-
   try {
+    await assertDateUnlocked(user.id, parsed.data.orderDate);
+
+    const productIds = [...new Set(parsed.data.items.map((i) => i.productId))];
+    const dbProducts = await prisma.product.findMany({
+      where: { userId: user.id, id: { in: productIds } },
+      select: { id: true, name: true, unit: true, defaultCostPrice: true },
+    });
+
+    if (dbProducts.length !== productIds.length) {
+      return { error: "One or more selected products could not be found" };
+    }
+
+    const productMap = new Map(dbProducts.map((p) => [p.id, p]));
+
+    const requestedMap = new Map<string, number>();
+    for (const item of parsed.data.items) {
+      requestedMap.set(
+        item.productId,
+        (requestedMap.get(item.productId) ?? 0) + item.quantity,
+      );
+    }
+
+    const lineItems = parsed.data.items.map((item) => {
+      const product = productMap.get(item.productId)!;
+      const total = item.quantity * item.unitPrice;
+      return {
+        productId: product.id,
+        quantity: item.quantity,
+        unitCost: product.defaultCostPrice,
+        unitPrice: item.unitPrice,
+        total,
+      };
+    });
+
+    const subtotal = lineItems.reduce((sum, item) => sum + item.total, 0);
+    const discount = Math.min(subtotal, parsed.data.discount);
+    const deliveryFee = Math.max(0, parsed.data.deliveryFee);
+    const totalAmount = Math.max(0, subtotal - discount + deliveryFee);
+    const paidAmount = Math.min(
+      totalAmount,
+      Math.max(0, parsed.data.paidAmount),
+    );
+    const status: "PAID" | "PARTIAL" | "UNPAID" =
+      paidAmount >= totalAmount
+        ? "PAID"
+        : paidAmount > 0
+          ? "PARTIAL"
+          : "UNPAID";
+    const resolvedMethod =
+      paidAmount > 0 ? (parsed.data.paymentMethod ?? "CASH") : null;
+
     await prisma.$transaction(async (tx) => {
       const [stockInSums, adjustmentSums, soldSums] = await Promise.all([
         tx.stockIn.groupBy({
@@ -225,21 +235,202 @@ export async function deleteSaleAction(orderId: string) {
   });
   if (!order) return { error: "Sales record not found" };
 
-  const now = new Date();
-  await prisma.$transaction(async (tx) => {
-    await tx.order.update({
-      where: { id: orderId },
-      data: { deletedAt: now },
+  try {
+    await assertDateUnlocked(user.id, order.orderDate);
+
+    const now = new Date();
+    await prisma.$transaction(async (tx) => {
+      await tx.order.update({
+        where: { id: orderId },
+        data: { deletedAt: now },
+      });
+      await tx.customerPayment.updateMany({
+        where: { orderId, userId: user.id, deletedAt: null },
+        data: { deletedAt: now },
+      });
     });
-    await tx.customerPayment.updateMany({
-      where: { orderId, userId: user.id, deletedAt: null },
-      data: { deletedAt: now },
-    });
-  });
+  } catch (err) {
+    return {
+      error: err instanceof Error ? err.message : "Failed to void sale",
+    };
+  }
 
   revalidatePath("/sales");
   revalidatePath("/customers");
   revalidatePath(`/customers/${order.customerId}`);
+  revalidatePath("/products");
+  revalidatePath("/cashbook");
+  revalidatePath("/reports");
+  revalidatePath("/");
+  return { success: true };
+}
+
+const salesReturnItemSchema = z.object({
+  orderItemId: z.string().min(1),
+  quantity: z.coerce.number().int().min(1),
+});
+
+const createSalesReturnSchema = z.object({
+  orderId: z.string().min(1),
+  returnDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date"),
+  refundMethod: z.enum(["CASH", "KPAY", "WAVEPAY", "AYAPAY"]).default("CASH"),
+  note: z.string().trim().optional(),
+  items: z
+    .array(salesReturnItemSchema)
+    .min(1, "Select at least one item to return"),
+});
+
+export async function createSalesReturnAction(
+  input: z.input<typeof createSalesReturnSchema>,
+) {
+  const user = await requireUser();
+  const parsed = createSalesReturnSchema.safeParse(input);
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0].message };
+  }
+
+  try {
+    await assertDateUnlocked(user.id, parsed.data.returnDate);
+
+    await prisma.$transaction(async (tx) => {
+      const order = await tx.order.findFirst({
+        where: { id: parsed.data.orderId, userId: user.id, deletedAt: null },
+        include: {
+          items: {
+            include: {
+              product: { select: { id: true, name: true, unit: true } },
+            },
+          },
+        },
+      });
+
+      if (!order) throw new Error("Sales order not found");
+
+      const itemMap = new Map(order.items.map((it) => [it.id, it]));
+      let returnTotal = 0;
+
+      const returnLines: {
+        orderItemId: string;
+        productId: string;
+        quantity: number;
+        unitCost: number;
+        unitPrice: number;
+        total: number;
+      }[] = [];
+
+      for (const reqItem of parsed.data.items) {
+        const dbItem = itemMap.get(reqItem.orderItemId);
+        if (!dbItem) throw new Error("Order item not found");
+
+        const remainingReturnable = dbItem.quantity - dbItem.returnedQty;
+        if (reqItem.quantity > remainingReturnable) {
+          throw new Error(
+            `"${dbItem.product.name}" ပြန်အမ်းနိုင်သည့် အရေအတွက်ထက် ကျော်လွန်နေပါသည် (ပြန်အမ်းနိုင်သည်: ${remainingReturnable})`,
+          );
+        }
+
+        const lineTotal = reqItem.quantity * dbItem.unitPrice;
+        returnTotal += lineTotal;
+
+        returnLines.push({
+          orderItemId: dbItem.id,
+          productId: dbItem.productId,
+          quantity: reqItem.quantity,
+          unitCost: dbItem.unitCost,
+          unitPrice: dbItem.unitPrice,
+          total: lineTotal,
+        });
+      }
+
+      const unpaidBefore = Math.max(0, order.totalAmount - order.paidAmount);
+      const creditReduced = Math.min(unpaidBefore, returnTotal);
+      const cashRefundAmount = Math.max(0, returnTotal - creditReduced);
+
+      const newSubtotal = Math.max(0, order.subtotal - returnTotal);
+      const newTotalAmount = Math.max(0, order.totalAmount - returnTotal);
+      const newPaidAmount = Math.max(0, order.paidAmount - cashRefundAmount);
+
+      const newStatus: "PAID" | "PARTIAL" | "UNPAID" =
+        newTotalAmount === 0
+          ? "PAID"
+          : newPaidAmount >= newTotalAmount
+            ? "PAID"
+            : newPaidAmount > 0
+              ? "PARTIAL"
+              : "UNPAID";
+
+      const voucherCode = order.id.slice(-6).toUpperCase();
+
+      await tx.salesReturn.create({
+        data: {
+          userId: user.id,
+          orderId: order.id,
+          customerId: order.customerId,
+          returnDate: parsed.data.returnDate,
+          totalAmount: returnTotal,
+          creditReduced,
+          cashRefundAmount,
+          refundMethod: cashRefundAmount > 0 ? parsed.data.refundMethod : null,
+          note: parsed.data.note || null,
+          items: {
+            create: returnLines,
+          },
+        },
+      });
+
+      for (const rl of returnLines) {
+        await tx.orderItem.update({
+          where: { id: rl.orderItemId },
+          data: { returnedQty: { increment: rl.quantity } },
+        });
+
+        await tx.stockAdjustment.create({
+          data: {
+            userId: user.id,
+            productId: rl.productId,
+            date: parsed.data.returnDate,
+            quantity: rl.quantity,
+            reason: "SALES_RETURN",
+            note: `Return from Voucher #${voucherCode}${
+              parsed.data.note ? ` (${parsed.data.note})` : ""
+            }`,
+          },
+        });
+      }
+
+      await tx.order.update({
+        where: { id: order.id },
+        data: {
+          subtotal: newSubtotal,
+          totalAmount: newTotalAmount,
+          paidAmount: newPaidAmount,
+          status: newStatus,
+        },
+      });
+
+      if (cashRefundAmount > 0) {
+        await tx.customerPayment.create({
+          data: {
+            userId: user.id,
+            customerId: order.customerId,
+            orderId: order.id,
+            date: parsed.data.returnDate,
+            amount: -cashRefundAmount,
+            paymentMethod: parsed.data.refundMethod,
+            note: `Sales Return Refund (#${voucherCode})`,
+          },
+        });
+      }
+    });
+  } catch (err) {
+    return {
+      error:
+        err instanceof Error ? err.message : "Failed to process sales return",
+    };
+  }
+
+  revalidatePath("/sales");
+  revalidatePath("/customers");
   revalidatePath("/products");
   revalidatePath("/cashbook");
   revalidatePath("/reports");

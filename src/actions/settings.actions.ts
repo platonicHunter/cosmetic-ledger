@@ -1,8 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { z } from "zod";
 import bcrypt from "bcryptjs";
+import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 
@@ -13,7 +13,7 @@ async function requireUser() {
 }
 
 const shopProfileSchema = z.object({
-  name: z.string().trim().min(1, "Shop / Display name is required"),
+  name: z.string().trim().min(1, "Shop name is required"),
   shopPhone: z.string().trim().optional(),
   shopAddress: z.string().trim().optional(),
   receiptFooter: z.string().trim().optional(),
@@ -44,11 +44,18 @@ export async function updateShopProfileAction(
   return { success: true };
 }
 
-const changePasswordSchema = z.object({
-  currentPassword: z.string().min(1, "Current password is required"),
-  newPassword: z.string().min(4, "New password must be at least 4 characters"),
-  confirmNewPassword: z.string().min(4),
-});
+const changePasswordSchema = z
+  .object({
+    currentPassword: z.string().min(1, "Current password is required"),
+    newPassword: z
+      .string()
+      .min(4, "New password must be at least 4 characters"),
+    confirmNewPassword: z.string().min(4),
+  })
+  .refine((data) => data.newPassword === data.confirmNewPassword, {
+    message: "New passwords do not match",
+    path: ["confirmNewPassword"],
+  });
 
 export async function changeOwnPasswordAction(
   input: z.input<typeof changePasswordSchema>,
@@ -59,29 +66,49 @@ export async function changeOwnPasswordAction(
     return { error: parsed.error.issues[0].message };
   }
 
-  if (parsed.data.newPassword !== parsed.data.confirmNewPassword) {
-    return { error: "New passwords do not match" };
-  }
-
   const dbUser = await prisma.user.findUnique({
     where: { id: user.id },
     select: { passwordHash: true },
   });
-  if (!dbUser) return { error: "User account not found" };
 
-  const valid = await bcrypt.compare(
+  if (!dbUser) {
+    return { error: "User account not found" };
+  }
+
+  const isMatch = await bcrypt.compare(
     parsed.data.currentPassword,
     dbUser.passwordHash,
   );
-  if (!valid) {
+  if (!isMatch) {
     return { error: "Current password is incorrect" };
   }
 
-  const newHash = await bcrypt.hash(parsed.data.newPassword.trim(), 10);
+  const nextHash = await bcrypt.hash(parsed.data.newPassword, 10);
   await prisma.user.update({
     where: { id: user.id },
-    data: { passwordHash: newHash },
+    data: { passwordHash: nextHash },
   });
 
+  revalidatePath("/settings");
+  return { success: true };
+}
+
+export async function updateAccountingLockAction(lockDate: string | null) {
+  const user = await requireUser();
+
+  if (lockDate !== null && !/^\d{4}-\d{2}-\d{2}$/.test(lockDate)) {
+    return { error: "Invalid lock date format" };
+  }
+
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { accountingLockDate: lockDate },
+  });
+
+  revalidatePath("/settings");
+  revalidatePath("/sales");
+  revalidatePath("/products");
+  revalidatePath("/reports");
+  revalidatePath("/");
   return { success: true };
 }
