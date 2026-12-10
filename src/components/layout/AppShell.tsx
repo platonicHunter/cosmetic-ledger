@@ -156,18 +156,48 @@ export default function AppShell({ user, children }: Props) {
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 shrink-0">
             {user.role === "USER" && (
-              <Link
-                href="/expenses"
-                className={`px-3 py-1.5 text-xs font-semibold rounded-xl border transition-colors ${
-                  pathname.startsWith("/expenses")
-                    ? "bg-rose-600 text-white border-rose-400/40"
-                    : "bg-[#181D2E] text-slate-200 border-[#2C334D]"
-                }`}
-              >
-                Expenses
-              </Link>
+              <>
+                <Link
+                  href="/cashbook"
+                  title="Cashbook"
+                  aria-label="Cashbook"
+                  className={`p-2 rounded-xl border transition-colors ${
+                    pathname === "/cashbook"
+                      ? "bg-rose-500/20 text-rose-300 border-rose-500/45"
+                      : "bg-[#171B2B] text-slate-300 hover:text-white border-[#2C334D]"
+                  }`}
+                >
+                  <Landmark className="w-4 h-4" />
+                </Link>
+
+                <Link
+                  href="/expenses"
+                  title="Expenses"
+                  aria-label="Expenses"
+                  className={`p-2 rounded-xl border transition-colors ${
+                    pathname === "/expenses"
+                      ? "bg-rose-500/20 text-rose-300 border-rose-500/45"
+                      : "bg-[#171B2B] text-slate-300 hover:text-white border-[#2C334D]"
+                  }`}
+                >
+                  <Receipt className="w-4 h-4" />
+                </Link>
+
+                <Link
+                  href="/settings"
+                  title="Settings"
+                  aria-label="Settings"
+                  className={`p-2 rounded-xl border transition-colors ${
+                    pathname === "/settings"
+                      ? "bg-rose-500/20 text-rose-300 border-rose-500/45"
+                      : "bg-[#171B2B] text-slate-300 hover:text-white border-[#2C334D]"
+                  }`}
+                >
+                  <Settings className="w-4 h-4" />
+                </Link>
+              </>
             )}
             <form action={logoutAction}>
               <button

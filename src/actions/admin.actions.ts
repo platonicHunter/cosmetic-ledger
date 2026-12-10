@@ -191,3 +191,68 @@ export async function deleteUserAction(
   revalidatePath("/");
   return { success: true };
 }
+
+export async function createCategoryAction(input: string | { name: string }) {
+  await requireAdmin();
+  const rawName = typeof input === "string" ? input : (input?.name ?? "");
+  const name = rawName.trim();
+
+  if (!name) {
+    return { error: "Category name is required" };
+  }
+
+  const existing = await prisma.productCategory.findFirst({
+    where: { name: { equals: name, mode: "insensitive" } },
+  });
+  if (existing) {
+    return { error: "Category already exists" };
+  }
+
+  await prisma.productCategory.create({
+    data: { name, isActive: true },
+  });
+
+  revalidatePath("/admin/categories");
+  revalidatePath("/products");
+  revalidatePath("/");
+  return { success: true };
+}
+
+export async function toggleCategoryActiveAction(categoryId: string) {
+  await requireAdmin();
+  const category = await prisma.productCategory.findUnique({
+    where: { id: categoryId },
+  });
+  if (!category) {
+    return { error: "Category not found" };
+  }
+
+  await prisma.productCategory.update({
+    where: { id: categoryId },
+    data: { isActive: !category.isActive },
+  });
+
+  revalidatePath("/admin/categories");
+  revalidatePath("/products");
+  revalidatePath("/");
+  return { success: true };
+}
+
+export async function deleteCategoryAction(categoryId: string) {
+  await requireAdmin();
+  const category = await prisma.productCategory.findUnique({
+    where: { id: categoryId },
+  });
+  if (!category) {
+    return { error: "Category not found" };
+  }
+
+  await prisma.productCategory.delete({
+    where: { id: categoryId },
+  });
+
+  revalidatePath("/admin/categories");
+  revalidatePath("/products");
+  revalidatePath("/");
+  return { success: true };
+}
