@@ -41,7 +41,7 @@ export default async function DashboardHomePage() {
 
     return (
       <div className="max-w-5xl mx-auto space-y-6">
-        <div className="rounded-3xl bg-linear-to-r from-[#191D2E] via-[#22192E] to-[#2B1729] border border-[#323A57] p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-fade-up">
+        <div className="rounded-3xl bg-gradient-to-r from-[#191D2E] via-[#22192E] to-[#2B1729] border border-[#323A57] p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-fade-up">
           <div className="space-y-1.5">
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-full bg-[#111420]/80 border border-rose-500/35 text-rose-300">
               <Sparkles className="w-3.5 h-3.5" />
@@ -51,7 +51,8 @@ export default async function DashboardHomePage() {
               Welcome back, {user.name}
             </h1>
             <p className="text-sm text-slate-300">
-              Manage shop user accounts, billing status, and global product categories.
+              Manage shop user accounts, billing status, and global product
+              categories.
             </p>
           </div>
 
@@ -65,7 +66,7 @@ export default async function DashboardHomePage() {
             </Link>
             <Link
               href="/admin/users"
-              className="px-4 py-2.5 text-xs font-semibold rounded-2xl bg-linear-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white border border-rose-400/30 inline-flex items-center gap-1.5 transition-all"
+              className="px-4 py-2.5 text-xs font-semibold rounded-2xl bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white border border-rose-400/30 inline-flex items-center gap-1.5 transition-all"
             >
               <ShieldCheck className="w-4 h-4" />
               <span>Manage Users</span>
@@ -104,7 +105,7 @@ export default async function DashboardHomePage() {
   }
 
   // =========================================================
-  // USER WORKSPACE DASHBOARD
+  // USER WORKSPACE DASHBOARD (14 matched queries)
   // =========================================================
   const todayISO = getTodayYangonISO();
   const monthPrefix = todayISO.slice(0, 7);
@@ -125,6 +126,7 @@ export default async function DashboardHomePage() {
     allStockInsForDue,
     allSupplierPayments,
   ] = await Promise.all([
+    // 0: monthOrders
     prisma.order.findMany({
       where: {
         userId: user.id,
@@ -136,6 +138,7 @@ export default async function DashboardHomePage() {
         _count: { select: { payments: { where: { deletedAt: null } } } },
       },
     }),
+    // 1: monthPayments
     prisma.customerPayment.findMany({
       where: {
         userId: user.id,
@@ -144,6 +147,7 @@ export default async function DashboardHomePage() {
       },
       select: { amount: true, paymentMethod: true },
     }),
+    // 2: monthExpenses
     prisma.expense.aggregate({
       where: {
         userId: user.id,
@@ -152,29 +156,47 @@ export default async function DashboardHomePage() {
       },
       _sum: { amount: true },
     }),
+    // 3: monthWriteOffs (Damaged & Expired inventory write-off losses)
+    prisma.stockAdjustment.findMany({
+      where: {
+        userId: user.id,
+        deletedAt: null,
+        date: { startsWith: monthPrefix },
+        reason: { in: ["DAMAGED", "EXPIRED"] },
+      },
+      include: {
+        product: { select: { defaultCostPrice: true } },
+      },
+    }),
+    // 4: products
     prisma.product.findMany({
       where: { userId: user.id, isArchived: false },
       select: { id: true, name: true, unit: true, minStock: true },
     }),
+    // 5: stockInSums
     prisma.stockIn.groupBy({
       by: ["productId"],
       where: { userId: user.id, deletedAt: null },
       _sum: { quantity: true },
     }),
+    // 6: adjustmentSums
     prisma.stockAdjustment.groupBy({
       by: ["productId"],
       where: { userId: user.id, deletedAt: null },
       _sum: { quantity: true },
     }),
+    // 7: soldSums
     prisma.orderItem.groupBy({
       by: ["productId"],
       where: { order: { userId: user.id, deletedAt: null } },
       _sum: { quantity: true },
     }),
+    // 8: customers
     prisma.customer.findMany({
       where: { userId: user.id, isArchived: false },
       select: { id: true, openingBalance: true },
     }),
+    // 9: allOrdersForDue
     prisma.order.findMany({
       where: { userId: user.id, deletedAt: null },
       select: {
@@ -184,20 +206,24 @@ export default async function DashboardHomePage() {
         _count: { select: { payments: { where: { deletedAt: null } } } },
       },
     }),
+    // 10: allCustomerPayments
     prisma.customerPayment.groupBy({
       by: ["customerId"],
       where: { userId: user.id, deletedAt: null },
       _sum: { amount: true },
     }),
+    // 11: suppliers
     prisma.supplier.findMany({
       where: { userId: user.id, isArchived: false },
       select: { id: true, openingBalance: true },
     }),
+    // 12: allStockInsForDue
     prisma.stockIn.groupBy({
       by: ["supplierId"],
       where: { userId: user.id, deletedAt: null },
       _sum: { totalCost: true },
     }),
+    // 13: allSupplierPayments
     prisma.supplierPayment.groupBy({
       by: ["supplierId"],
       where: { userId: user.id, deletedAt: null },
@@ -211,44 +237,49 @@ export default async function DashboardHomePage() {
   const todayPaid = todayOrders.reduce((s, o) => s + o.paidAmount, 0);
   const todayUnpaid = todayOrders.reduce(
     (s, o) => s + Math.max(0, o.totalAmount - o.paidAmount),
-    0
+    0,
   );
   const todayCost = todayOrders.reduce(
     (s, o) =>
       s + o.items.reduce((isum, it) => isum + it.unitCost * it.quantity, 0),
-    0
+    0,
   );
   const todayProfit = todaySales - todayCost;
 
-  // Monthly metrics (Separated Paid vs Unpaid)
+  // Monthly metrics (Separated Paid vs Unpaid + Write-off Loss)
   const monthRevenue = monthOrders.reduce((s, o) => s + o.totalAmount, 0);
   const monthPaid = monthOrders.reduce((s, o) => s + o.paidAmount, 0);
   const monthUnpaid = monthOrders.reduce(
     (s, o) => s + Math.max(0, o.totalAmount - o.paidAmount),
-    0
+    0,
   );
   const monthCost = monthOrders.reduce(
     (s, o) =>
       s + o.items.reduce((isum, it) => isum + it.unitCost * it.quantity, 0),
-    0
+    0,
   );
   const monthGrossProfit = monthRevenue - monthCost;
   const monthExpenseTotal = monthExpenses._sum.amount ?? 0;
-  const monthNetProfit = monthGrossProfit - monthExpenseTotal;
+  const monthWriteOffLoss = monthWriteOffs.reduce(
+    (s, adj) => s + Math.abs(adj.quantity) * adj.product.defaultCostPrice,
+    0,
+  );
+  const monthNetProfit =
+    monthGrossProfit - monthExpenseTotal - monthWriteOffLoss;
 
-  // Channel collection totals (actual collected amounts per channel)
+  // Channel collection totals
   const channelMap = new Map<string, number>();
   for (const p of monthPayments) {
     channelMap.set(
       p.paymentMethod,
-      (channelMap.get(p.paymentMethod) ?? 0) + p.amount
+      (channelMap.get(p.paymentMethod) ?? 0) + p.amount,
     );
   }
   for (const o of monthOrders) {
     if (o._count.payments === 0 && o.paidAmount > 0 && o.paymentMethod) {
       channelMap.set(
         o.paymentMethod,
-        (channelMap.get(o.paymentMethod) ?? 0) + o.paidAmount
+        (channelMap.get(o.paymentMethod) ?? 0) + o.paidAmount,
       );
     }
   }
@@ -264,7 +295,7 @@ export default async function DashboardHomePage() {
       (o) =>
         activeCustomerIds.has(o.customerId) &&
         o._count.payments === 0 &&
-        o.paidAmount > 0
+        o.paidAmount > 0,
     )
     .reduce((s, o) => s + o.paidAmount, 0);
   const custLoggedPaid = allCustomerPayments
@@ -272,7 +303,7 @@ export default async function DashboardHomePage() {
     .reduce((s, p) => s + (p._sum.amount ?? 0), 0);
   const totalCustomerReceivable = Math.max(
     0,
-    custOpening + custOrdered - (custLegacyPaid + custLoggedPaid)
+    custOpening + custOrdered - (custLegacyPaid + custLoggedPaid),
   );
 
   // All-time Supplier Payable Due
@@ -288,13 +319,13 @@ export default async function DashboardHomePage() {
 
   // Low stock calculation with product unit
   const inMap = new Map(
-    stockInSums.map((s) => [s.productId, s._sum.quantity ?? 0])
+    stockInSums.map((s) => [s.productId, s._sum.quantity ?? 0]),
   );
   const adjMap = new Map(
-    adjustmentSums.map((a) => [a.productId, a._sum.quantity ?? 0])
+    adjustmentSums.map((a) => [a.productId, a._sum.quantity ?? 0]),
   );
   const soldMap = new Map(
-    soldSums.map((o) => [o.productId, o._sum.quantity ?? 0])
+    soldSums.map((o) => [o.productId, o._sum.quantity ?? 0]),
   );
 
   const lowStockProducts = products
@@ -314,7 +345,7 @@ export default async function DashboardHomePage() {
   return (
     <div className="max-w-5xl mx-auto space-y-6">
       {/* Welcome Banner */}
-      <div className="rounded-3xl bg-linear-to-r from-[#191D2E] via-[#22192E] to-[#2B1729] border border-[#323A57] p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-fade-up">
+      <div className="rounded-3xl bg-gradient-to-r from-[#191D2E] via-[#22192E] to-[#2B1729] border border-[#323A57] p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-fade-up">
         <div className="space-y-1.5">
           <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-full bg-[#111420]/80 border border-rose-500/35 text-rose-300">
             <Sparkles className="w-3.5 h-3.5" />
@@ -324,13 +355,14 @@ export default async function DashboardHomePage() {
             Welcome back, {user.name}
           </h1>
           <p className="text-sm text-slate-300">
-            Live sales revenue, collected vs credit dues, and net profit summary.
+            Live sales revenue, collected vs credit dues, and net profit
+            summary.
           </p>
         </div>
 
         <Link
           href="/sales"
-          className="px-5 py-3 text-sm font-semibold rounded-2xl bg-linear-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white border border-rose-400/30 shadow-lg shadow-rose-950/60 inline-flex items-center gap-2 self-start sm:self-auto transition-all"
+          className="px-5 py-3 text-sm font-semibold rounded-2xl bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white border border-rose-400/30 shadow-lg shadow-rose-950/60 inline-flex items-center gap-2 self-start sm:self-auto transition-all"
         >
           <Plus className="w-4 h-4" />
           <span>Record Sale</span>
@@ -339,7 +371,6 @@ export default async function DashboardHomePage() {
 
       {/* Top 4 KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 animate-fade-up delay-75">
-        {/* Card 1: Today's Sales */}
         <div className="bg-[#171B2B] border border-[#2C334D] rounded-2xl p-4 space-y-1.5">
           <div className="flex items-center justify-between text-xs text-slate-400">
             <span>Today&apos;s Sales ({todayOrders.length})</span>
@@ -359,7 +390,6 @@ export default async function DashboardHomePage() {
           </div>
         </div>
 
-        {/* Card 2: Monthly Revenue */}
         <div className="bg-[#171B2B] border border-[#2C334D] rounded-2xl p-4 space-y-1.5">
           <div className="flex items-center justify-between text-xs text-slate-400">
             <span>Monthly Revenue</span>
@@ -379,7 +409,6 @@ export default async function DashboardHomePage() {
           </div>
         </div>
 
-        {/* Card 3: Gross Profit */}
         <div className="bg-[#171B2B] border border-[#2C334D] rounded-2xl p-4 space-y-1.5">
           <div className="flex items-center justify-between text-xs text-slate-400">
             <span>Gross Profit</span>
@@ -394,11 +423,10 @@ export default async function DashboardHomePage() {
           </p>
           <p className="text-[11px] font-mono text-slate-400">
             Today: {todayProfit >= 0 ? "+" : ""}
-            {formatMMK(todayProfit)} • Exp: -{formatMMK(monthExpenseTotal)}
+            {formatMMK(todayProfit)}
           </p>
         </div>
 
-        {/* Card 4: Net Profit */}
         <div className="bg-[#171B2B] border border-emerald-500/45 rounded-2xl p-4 space-y-1.5">
           <div className="flex items-center justify-between text-xs text-emerald-300">
             <span>Net Profit</span>
@@ -412,8 +440,9 @@ export default async function DashboardHomePage() {
             {monthNetProfit >= 0 ? "+" : ""}
             {formatMMK(monthNetProfit)}
           </p>
-          <p className="text-[11px] text-slate-400">
-            After operating expenses
+          <p className="text-[11px] font-mono text-slate-400">
+            Exp: -{formatMMK(monthExpenseTotal)} • Loss: -
+            {formatMMK(monthWriteOffLoss)}
           </p>
         </div>
       </div>
@@ -467,7 +496,6 @@ export default async function DashboardHomePage() {
 
       {/* Bottom Two-Column Section */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 animate-fade-up delay-225">
-        {/* Monthly Collections by Channel + Unpaid Credit */}
         <div className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-5 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="font-bold text-base text-white">
@@ -477,7 +505,7 @@ export default async function DashboardHomePage() {
               href="/cashbook"
               className="text-xs font-semibold text-rose-300 hover:text-rose-200 inline-flex items-center gap-1"
             >
-              All Sales <ArrowUpRight className="w-3.5 h-3.5" />
+              Cashbook <ArrowUpRight className="w-3.5 h-3.5" />
             </Link>
           </div>
 
@@ -501,7 +529,6 @@ export default async function DashboardHomePage() {
               );
             })}
 
-            {/* Unpaid Credit Due Tile */}
             <div className="col-span-2 p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/35 flex items-center justify-between">
               <div>
                 <span className="inline-block text-[11px] font-semibold px-2.5 py-0.5 rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/40">
@@ -518,7 +545,6 @@ export default async function DashboardHomePage() {
           </div>
         </div>
 
-        {/* Low Stock Watch */}
         <div className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-5 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="font-bold text-base text-white inline-flex items-center gap-2">
