@@ -55,7 +55,7 @@ export default function LoginPage() {
               <Sparkles className="h-7 w-7" />
             </div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-100">
-              Cosmetics Ledger
+              Ledger Book
             </h1>
             <p className="text-sm text-slate-400 mt-1.5">
               Sign in to manage sales, inventory &amp; accounts

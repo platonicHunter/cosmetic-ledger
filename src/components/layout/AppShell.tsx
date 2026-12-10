@@ -60,7 +60,7 @@ export default function AppShell({ user, children }: Props) {
             </div>
             <div>
               <h2 className="font-bold text-base tracking-tight text-slate-100">
-                Cosmetics Ledger
+                Ledger Book
               </h2>
               <p className="text-[11px] font-medium text-slate-400">
                 {user.role === "ADMIN"
@@ -150,9 +150,7 @@ export default function AppShell({ user, children }: Props) {
               <Sparkles className="w-4 h-4" />
             </div>
             <div>
-              <h1 className="font-bold text-sm text-slate-100">
-                Cosmetics Ledger
-              </h1>
+              <h1 className="font-bold text-sm text-slate-100">Ledger Book</h1>
               <p className="text-[11px] text-slate-400">
                 {user.name} • {user.role}
               </p>

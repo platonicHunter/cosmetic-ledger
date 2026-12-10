@@ -46,7 +46,7 @@ export default function VoucherCard({ voucher, onClose }: Props) {
   function handleCopyText() {
     if (!voucher) return;
     const lines = [
-      `COSMETICS LEDGER — RECEIPT (${displayNo})`,
+      `LEDGER — RECEIPT (${displayNo})`,
       `Date: ${formatDateTime(voucher.date)}`,
       `Customer: ${voucher.customerName}`,
       `--------------------------------`,
@@ -90,9 +90,7 @@ export default function VoucherCard({ voucher, onClose }: Props) {
                 <Sparkles className="w-4 h-4" />
               </div>
               <div>
-                <h4 className="font-bold text-sm text-white">
-                  Cosmetics Ledger
-                </h4>
+                <h4 className="font-bold text-sm text-white">Ledger Book</h4>
                 <p className="font-mono text-xs text-slate-400">{displayNo}</p>
               </div>
             </div>

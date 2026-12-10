@@ -16,7 +16,7 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Cosmetics Ledger",
+  title: "Product Ledger",
   description: "Commercial sales, inventory, and ledger management suite",
 };
 
