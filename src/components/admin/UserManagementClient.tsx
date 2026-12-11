@@ -4,6 +4,8 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import {
   createUserAction,
+  createDemoShopAction,
+  clearDemoShopsAction,
   updateOwnProfileAction,
   toggleUserActiveAction,
   resetUserPasswordAction,
@@ -30,6 +32,7 @@ import {
   Clock,
   ReceiptText,
   BadgeDollarSign,
+  Sparkles,
 } from "lucide-react";
 
 export type SubscriptionPaymentRow = {
@@ -82,6 +85,22 @@ function formatRelativeTime(isoString: string | null): string {
   if (hrs < 24) return `${hrs}h ago`;
   const days = Math.floor(hrs / 24);
   return `${days}d ago`;
+}
+
+function getShopHealth(lastLoginAt: string | null) {
+  if (!lastLoginAt) {
+    return { label: "Never Active", dot: "bg-slate-500" };
+  }
+  const inactiveDays = Math.floor(
+    (Date.now() - new Date(lastLoginAt).getTime()) / 86400000,
+  );
+  if (inactiveDays === 0) {
+    return { label: "Healthy", dot: "bg-emerald-400" };
+  }
+  if (inactiveDays <= 6) {
+    return { label: "Normal", dot: "bg-sky-400" };
+  }
+  return { label: "At Risk (7d+)", dot: "bg-amber-400" };
 }
 
 export default function UserManagementClient({
@@ -146,6 +165,12 @@ export default function UserManagementClient({
   // Permanent Delete Confirmation Drawer
   const [deleteTarget, setDeleteTarget] = useState<ManagedUserRow | null>(null);
   const [confirmDeleteUsername, setConfirmDeleteUsername] = useState("");
+
+  const hasDemoShops = users.some(
+    (u) =>
+      u.billingNote === "Demo Trial Account" ||
+      u.username.toLowerCase().startsWith("demo"),
+  );
 
   const expiredCount = users.filter(
     (u) => u.subscriptionEndsAt && u.subscriptionEndsAt < todayISO,
@@ -313,6 +338,55 @@ export default function UserManagementClient({
 
           <button
             type="button"
+            disabled={isPending}
+            onClick={() =>
+              startTransition(async () => {
+                const res = await createDemoShopAction();
+                if ("error" in res) {
+                  toast.error(res.error);
+                } else {
+                  toast.success(
+                    `${
+                      res.replacedCount > 0
+                        ? `Replaced ${res.replacedCount} old & created `
+                        : "Created "
+                    }2 Demo Shops: ${res.usernames
+                      .map((u) => `@${u}`)
+                      .join(", ")} (Pass: 1234)`,
+                  );
+                }
+              })
+            }
+            className="px-3.5 py-2.5 text-xs font-semibold bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/40 rounded-2xl inline-flex items-center gap-1.5"
+          >
+            <Sparkles className="w-4 h-4" />
+            <span>+ 2 Demo Shops</span>
+          </button>
+
+          {hasDemoShops && (
+            <button
+              type="button"
+              disabled={isPending}
+              onClick={() =>
+                startTransition(async () => {
+                  const res = await clearDemoShopsAction();
+                  if ("error" in res) {
+                    toast.error(res.error);
+                  } else {
+                    toast.success(`Cleared ${res.deletedCount} demo shop(s)`);
+                  }
+                })
+              }
+              className="px-3 py-2.5 text-xs font-semibold bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/40 rounded-2xl inline-flex items-center gap-1.5"
+              title="Delete all demo shops and their data"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Clear Demos</span>
+            </button>
+          )}
+
+          <button
+            type="button"
             onClick={() => setCreateOpen(true)}
             className="px-4 py-2.5 text-xs font-semibold bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white border border-rose-400/30 rounded-2xl shadow-lg shadow-rose-950/50 inline-flex items-center gap-1.5"
           >
@@ -391,6 +465,7 @@ export default function UserManagementClient({
             const isExpired = daysLeft !== null && daysLeft < 0;
             const isExpiringSoon =
               daysLeft !== null && daysLeft >= 0 && daysLeft <= 5;
+            const health = getShopHealth(u.lastLoginAt);
 
             return (
               <div
@@ -410,15 +485,25 @@ export default function UserManagementClient({
                         !u.isActive
                           ? "bg-rose-500/15 text-rose-300 border-rose-500/40"
                           : isExpired
-                          ? "bg-amber-500/20 text-amber-300 border-amber-500/45"
-                          : "bg-emerald-500/15 text-emerald-300 border-emerald-500/40"
+                            ? "bg-amber-500/20 text-amber-300 border-amber-500/45"
+                            : "bg-emerald-500/15 text-emerald-300 border-emerald-500/40"
                       }`}
                     >
                       {!u.isActive
                         ? "DISABLED"
                         : isExpired
-                        ? "EXPIRED (AUTO-LOCKED)"
-                        : "ACTIVE"}
+                          ? "EXPIRED (AUTO-LOCKED)"
+                          : "ACTIVE"}
+                    </span>
+
+                    <span
+                      title={`Shop Health: ${health.label}`}
+                      className="inline-flex items-center gap-1.5 text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-[#0F121D] border border-[#2C334D] text-slate-300"
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${health.dot}`}
+                      />
+                      {health.label}
                     </span>
 
                     {u.subscriptionEndsAt && (
@@ -427,8 +512,8 @@ export default function UserManagementClient({
                           isExpired
                             ? "bg-rose-500/15 text-rose-300 border-rose-500/40"
                             : isExpiringSoon
-                            ? "bg-amber-500/15 text-amber-300 border-amber-500/40"
-                            : "bg-[#0F121D] text-slate-300 border-[#2C334D]"
+                              ? "bg-amber-500/15 text-amber-300 border-amber-500/40"
+                              : "bg-[#0F121D] text-slate-300 border-[#2C334D]"
                         }`}
                       >
                         <CalendarClock className="w-3 h-3" />
@@ -489,7 +574,9 @@ export default function UserManagementClient({
                     onClick={() => {
                       setPayTarget(u);
                       setPayAmount(
-                        String(due > 0 ? due : u.monthlyFee > 0 ? u.monthlyFee : ""),
+                        String(
+                          due > 0 ? due : u.monthlyFee > 0 ? u.monthlyFee : "",
+                        ),
                       );
                       setPayMethod("KPAY");
                       setPayMonths("1");

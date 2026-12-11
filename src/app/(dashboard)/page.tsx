@@ -27,8 +27,20 @@ export default async function DashboardHomePage() {
   // =========================================================
   // ADMIN OVERVIEW
   // =========================================================
+ // =========================================================
+  // ADMIN OVERVIEW
+  // =========================================================
   if (user.role === "ADMIN") {
-    const [managedUsers, categoryCount, activeAnnouncements] = await Promise.all([
+    const todayISO = getTodayYangonISO();
+    const monthPrefix = todayISO.slice(0, 7);
+
+    const [
+      managedUsers,
+      categoryCount,
+      activeAnnouncements,
+      subscriptionPayments,
+      recentAuditLogs,
+    ] = await Promise.all([
       prisma.user.findMany({
         where: { role: "USER" },
         orderBy: { createdAt: "desc" },
@@ -39,11 +51,41 @@ export default async function DashboardHomePage() {
         orderBy: { updatedAt: "desc" },
         include: { targetUser: { select: { name: true } } },
       }),
+      prisma.subscriptionPayment.findMany({
+        orderBy: { createdAt: "desc" },
+      }),
+      prisma.adminAuditLog.findMany({
+        orderBy: { createdAt: "desc" },
+        take: 10,
+      }),
     ]);
 
     const totalFee = managedUsers.reduce((s, u) => s + u.monthlyFee, 0);
     const totalPaid = managedUsers.reduce((s, u) => s + u.paidAmount, 0);
     const totalDue = Math.max(0, totalFee - totalPaid);
+
+    const thisMonthSaasRevenue = subscriptionPayments
+      .filter((p) => p.paidDate.startsWith(monthPrefix))
+      .reduce((s, p) => s + p.amount, 0);
+
+    const channelTotals = new Map<string, number>();
+    for (const p of subscriptionPayments) {
+      channelTotals.set(
+        p.paymentMethod,
+        (channelTotals.get(p.paymentMethod) ?? 0) + p.amount,
+      );
+    }
+
+    // Expiring within 7 days or already expired
+    const expiringShops = managedUsers.filter((u) => {
+      if (!u.subscriptionEndsAt) return false;
+      const diffDays = Math.round(
+        (Date.parse(`${u.subscriptionEndsAt}T00:00:00Z`) -
+          Date.parse(`${todayISO}T00:00:00Z`)) /
+          86400000,
+      );
+      return diffDays <= 7;
+    });
 
     return (
       <div className="max-w-5xl mx-auto space-y-6">
@@ -57,8 +99,8 @@ export default async function DashboardHomePage() {
               Welcome back, {user.name}
             </h1>
             <p className="text-sm text-slate-300">
-              Manage shop user accounts, billing status, and global product
-              categories.
+              Manage shop user accounts, SaaS revenue analytics, and system
+              audit logs.
             </p>
           </div>
 
@@ -80,21 +122,25 @@ export default async function DashboardHomePage() {
           </div>
         </div>
 
+        {/* Top 4 KPI Cards */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 animate-fade-up delay-75">
           <div className="bg-[#171B2B] border border-[#2C334D] rounded-2xl p-4">
             <p className="text-xs text-slate-400">Active Shop Users</p>
             <p className="text-2xl font-bold text-white mt-1">
-              {managedUsers.length}
+              {managedUsers.filter((u) => u.isActive).length}{" "}
+              <span className="text-xs font-normal text-slate-400">
+                / {managedUsers.length}
+              </span>
             </p>
           </div>
           <div className="bg-[#171B2B] border border-[#2C334D] rounded-2xl p-4">
-            <p className="text-xs text-slate-400">Product Categories</p>
-            <p className="text-2xl font-bold text-indigo-300 mt-1">
-              {categoryCount}
+            <p className="text-xs text-slate-400">This Month SaaS Revenue</p>
+            <p className="font-mono text-xl font-bold text-sky-300 mt-1">
+              {formatMMK(thisMonthSaasRevenue)}
             </p>
           </div>
           <div className="bg-[#171B2B] border border-emerald-500/35 rounded-2xl p-4">
-            <p className="text-xs text-slate-400">Total Fee Collected</p>
+            <p className="text-xs text-slate-400">All-Time Fee Collected</p>
             <p className="font-mono text-xl font-bold text-emerald-300 mt-1">
               {formatMMK(totalPaid)}
             </p>
@@ -104,6 +150,97 @@ export default async function DashboardHomePage() {
             <p className="font-mono text-xl font-bold text-amber-300 mt-1">
               {formatMMK(totalDue)}
             </p>
+          </div>
+        </div>
+
+        {/* SaaS Revenue Breakdown & Expiring Soon */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 animate-fade-up delay-150">
+          <div className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="font-bold text-base text-white">
+                SaaS Revenue by Payment Channel
+              </h2>
+              <span className="text-xs text-slate-400">
+                {subscriptionPayments.length} receipts
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              {PAYMENT_METHODS.map((pm) => {
+                const amount = channelTotals.get(pm.value) ?? 0;
+                return (
+                  <div
+                    key={pm.value}
+                    className="p-3.5 rounded-2xl bg-[#0F121D] border border-[#262C42] space-y-1.5"
+                  >
+                    <span
+                      className={`inline-block text-[11px] font-semibold px-2.5 py-0.5 rounded-md border ${pm.badgeClass}`}
+                    >
+                      {pm.shortLabel}
+                    </span>
+                    <p className="font-mono font-bold text-base text-white">
+                      {formatMMK(amount)}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="font-bold text-base text-white inline-flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-400" />
+                <span>Expiring Soon / Overdue ({expiringShops.length})</span>
+              </h2>
+              <Link
+                href="/admin/users"
+                className="text-xs font-semibold text-rose-300 hover:text-rose-200 inline-flex items-center gap-1"
+              >
+                Renew <ArrowUpRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+
+            {expiringShops.length === 0 ? (
+              <div className="p-6 rounded-2xl bg-[#0F121D] border border-[#262C42] text-center">
+                <p className="text-xs text-slate-400">
+                  All active shops have more than 7 days remaining.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {expiringShops.slice(0, 5).map((shop) => {
+                  const isOverdue =
+                    shop.subscriptionEndsAt &&
+                    shop.subscriptionEndsAt < todayISO;
+                  return (
+                    <div
+                      key={shop.id}
+                      className="px-4 py-3 rounded-2xl bg-[#0F121D] border border-[#262C42] flex items-center justify-between gap-3"
+                    >
+                      <div>
+                        <p className="font-semibold text-sm text-white">
+                          {shop.name}
+                        </p>
+                        <p className="text-xs font-mono text-slate-400">
+                          @{shop.username}
+                        </p>
+                      </div>
+                      <span
+                        className={`font-mono text-xs font-bold px-2.5 py-0.5 rounded-full border ${
+                          isOverdue
+                            ? "bg-rose-500/15 text-rose-300 border-rose-500/40"
+                            : "bg-amber-500/15 text-amber-300 border-amber-500/40"
+                        }`}
+                      >
+                        {isOverdue ? "EXPIRED: " : "Exp: "}
+                        {shop.subscriptionEndsAt}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
 
@@ -122,6 +259,54 @@ export default async function DashboardHomePage() {
             type: a.type,
           }))}
         />
+
+        {/* Admin Audit Log */}
+        <div className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="font-bold text-base text-white">
+              Admin Audit Log (Recent Activity)
+            </h2>
+            <span className="text-xs text-slate-400">Last 10 actions</span>
+          </div>
+
+          {recentAuditLogs.length === 0 ? (
+            <p className="text-xs text-slate-400 text-center py-4">
+              No admin actions logged yet.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {recentAuditLogs.map((log) => (
+                <div
+                  key={log.id}
+                  className="px-4 py-2.5 rounded-2xl bg-[#0F121D] border border-[#262C42] flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono font-bold px-2 py-0.5 rounded-md bg-indigo-500/15 text-indigo-300 border border-indigo-500/35 text-[10px]">
+                      {log.action}
+                    </span>
+                    {log.targetName && (
+                      <span className="font-semibold text-slate-200">
+                        {log.targetName}
+                      </span>
+                    )}
+                    {log.detail && (
+                      <span className="text-slate-400">— {log.detail}</span>
+                    )}
+                  </div>
+                  <span className="font-mono text-[11px] text-slate-500 shrink-0">
+                    {log.createdAt.toLocaleString("en-GB", {
+                      timeZone: "Asia/Yangon",
+                      day: "2-digit",
+                      month: "short",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     );
   }

@@ -366,3 +366,15 @@ model SubscriptionPayment {
 
   @@index([userId, paidDate])
 }
+
+model AdminAuditLog {
+  id         String   @id @default(cuid())
+  adminId    String
+  adminName  String
+  action     String   // e.g. "CREATE_SHOP", "RECORD_PAYMENT", "TOGGLE_STATUS", "RESET_PASSWORD", "CREATE_DEMO", "DELETE_USER"
+  targetName String?  // e.g. "Htoo Myat Shop (@htoomyat)"
+  detail     String?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+}
