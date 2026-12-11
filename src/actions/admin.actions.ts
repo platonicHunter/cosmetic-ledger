@@ -107,7 +107,8 @@ export async function createUserAction(
 }
 
 export async function createDemoShopAction(): Promise<
-  { success: true; usernames: string[]; replacedCount: number } | { error: string }
+  | { success: true; usernames: string[]; replacedCount: number }
+  | { error: string }
 > {
   try {
     const admin = await requireAdmin();
@@ -172,6 +173,8 @@ export async function clearDemoShopsAction(): Promise<
 export async function updateOwnProfileAction(input: {
   name: string;
   username: string;
+  newPassword?: string;
+  confirmNewPassword?: string;
 }) {
   const admin = await requireAdmin();
   const name = input.name.trim();
@@ -187,12 +190,34 @@ export async function updateOwnProfileAction(input: {
     return { error: "Username already in use" };
   }
 
+  const trimmedPw = input.newPassword?.trim() ?? "";
+  let passwordHash: string | undefined;
+
+  if (trimmedPw.length > 0) {
+    if (trimmedPw.length < 4) {
+      return { error: "Password must be at least 4 characters" };
+    }
+    if (trimmedPw !== (input.confirmNewPassword?.trim() ?? "")) {
+      return { error: "Passwords do not match" };
+    }
+    passwordHash = await bcrypt.hash(trimmedPw, 10);
+  }
+
   await prisma.user.update({
     where: { id: admin.id },
-    data: { name, username },
+    data: {
+      name,
+      username,
+      ...(passwordHash ? { passwordHash } : {}),
+    },
   });
 
-  await logAdminAction(admin, "UPDATE_ADMIN", `@${username}`, "Updated profile");
+  await logAdminAction(
+    admin,
+    "UPDATE_ADMIN",
+    `@${username}`,
+    passwordHash ? "Updated profile & password" : "Updated profile",
+  );
 
   revalidatePath("/admin/users");
   revalidatePath("/");
@@ -329,7 +354,8 @@ export async function recordSubscriptionPaymentAction(
   if (!target) return { error: "Shop account not found" };
 
   const baseDate =
-    target.subscriptionEndsAt && target.subscriptionEndsAt > parsed.data.paidDate
+    target.subscriptionEndsAt &&
+    target.subscriptionEndsAt > parsed.data.paidDate
       ? target.subscriptionEndsAt
       : parsed.data.paidDate;
 
@@ -376,7 +402,9 @@ export async function deleteSubscriptionPaymentAction(paymentId: string) {
   const payment = await prisma.subscriptionPayment.findUnique({
     where: { id: paymentId },
     include: {
-      user: { select: { id: true, name: true, username: true, paidAmount: true } },
+      user: {
+        select: { id: true, name: true, username: true, paidAmount: true },
+      },
     },
   });
   if (!payment) return { error: "Payment record not found" };
@@ -411,7 +439,13 @@ export async function deleteUserAction(
 
   const target = await prisma.user.findUnique({
     where: { id: userId },
-    select: { id: true, name: true, username: true, role: true, isActive: true },
+    select: {
+      id: true,
+      name: true,
+      username: true,
+      role: true,
+      isActive: true,
+    },
   });
 
   if (!target) {
@@ -513,7 +547,12 @@ export async function deleteCategoryAction(categoryId: string) {
     where: { id: categoryId },
   });
 
-  await logAdminAction(admin, "DELETE_CATEGORY", category.name, "Deleted category");
+  await logAdminAction(
+    admin,
+    "DELETE_CATEGORY",
+    category.name,
+    "Deleted category",
+  );
 
   revalidatePath("/admin/categories");
   revalidatePath("/products");

@@ -122,6 +122,9 @@ export default function UserManagementClient({
   const [profileOpen, setProfileOpen] = useState(false);
   const [adminName, setAdminName] = useState(currentAdmin.name);
   const [adminUsername, setAdminUsername] = useState(currentAdmin.username);
+  const [adminNewPw, setAdminNewPw] = useState("");
+  const [adminConfirmPw, setAdminConfirmPw] = useState("");
+  const [showAdminPw, setShowAdminPw] = useState(false);
 
   // Create User Drawer
   const [createOpen, setCreateOpen] = useState(false);
@@ -228,11 +231,20 @@ export default function UserManagementClient({
       const res = await updateOwnProfileAction({
         name: adminName,
         username: adminUsername,
+        newPassword: adminNewPw,
+        confirmNewPassword: adminConfirmPw,
       });
       if (res?.error) toast.error(res.error);
       else {
         setProfileOpen(false);
-        toast.success("Admin profile updated");
+        setAdminNewPw("");
+        setAdminConfirmPw("");
+        setShowAdminPw(false);
+        toast.success(
+          adminNewPw.trim()
+            ? "Admin profile & password updated"
+            : "Admin profile updated",
+        );
       }
     });
   }
@@ -773,9 +785,7 @@ export default function UserManagementClient({
       <BottomDrawer
         open={Boolean(historyTarget)}
         onClose={() => setHistoryTargetId(null)}
-        title={
-          historyTarget ? `Payment History — ${historyTarget.name}` : ""
-        }
+        title={historyTarget ? `Payment History — ${historyTarget.name}` : ""}
         subtitle="All recorded subscription receipts for this shop"
       >
         {historyTarget && (
@@ -992,24 +1002,83 @@ export default function UserManagementClient({
       {/* Admin Profile Drawer */}
       <BottomDrawer
         open={profileOpen}
-        onClose={() => setProfileOpen(false)}
+        onClose={() => {
+          setProfileOpen(false);
+          setAdminNewPw("");
+          setAdminConfirmPw("");
+          setShowAdminPw(false);
+        }}
         title="Admin Account Profile"
+        subtitle="Update display name, login username, or change password"
       >
         <form onSubmit={handleSaveOwnProfile} className="space-y-4">
-          <input
-            type="text"
-            required
-            value={adminName}
-            onChange={(e) => setAdminName(e.target.value)}
-            className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
-          />
-          <input
-            type="text"
-            required
-            value={adminUsername}
-            onChange={(e) => setAdminUsername(e.target.value)}
-            className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
-          />
+          <div>
+            <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+              Display Name
+            </label>
+            <input
+              type="text"
+              required
+              value={adminName}
+              onChange={(e) => setAdminName(e.target.value)}
+              className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+              Username
+            </label>
+            <input
+              type="text"
+              required
+              value={adminUsername}
+              onChange={(e) => setAdminUsername(e.target.value)}
+              className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
+            />
+          </div>
+
+          <div className="pt-2 border-t border-[#262C42] space-y-2.5">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-semibold text-slate-300">
+                Change Password (Optional)
+              </label>
+              <button
+                type="button"
+                onClick={() => setShowAdminPw((v) => !v)}
+                className="text-[11px] text-slate-400 hover:text-white inline-flex items-center gap-1"
+              >
+                {showAdminPw ? (
+                  <EyeOff className="w-3 h-3" />
+                ) : (
+                  <Eye className="w-3 h-3" />
+                )}
+                <span>{showAdminPw ? "Hide" : "Show"}</span>
+              </button>
+            </div>
+
+            <input
+              type={showAdminPw ? "text" : "password"}
+              minLength={4}
+              placeholder="New password (leave blank to keep current)"
+              value={adminNewPw}
+              onChange={(e) => setAdminNewPw(e.target.value)}
+              className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
+            />
+
+            {adminNewPw.length > 0 && (
+              <input
+                type={showAdminPw ? "text" : "password"}
+                required
+                minLength={4}
+                placeholder="Confirm new password"
+                value={adminConfirmPw}
+                onChange={(e) => setAdminConfirmPw(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
+              />
+            )}
+          </div>
+
           <button
             type="submit"
             disabled={isPending}
