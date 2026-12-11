@@ -4,7 +4,6 @@ import { prisma } from "@/lib/prisma";
 import UserManagementClient, {
   ManagedUserRow,
 } from "@/components/admin/UserManagementClient";
-import { User } from "lucide-react";
 
 export default async function AdminUsersPage() {
   const user = await getCurrentUser();
@@ -21,6 +20,8 @@ export default async function AdminUsersPage() {
       monthlyFee: true,
       paidAmount: true,
       billingNote: true,
+      subscriptionEndsAt: true,
+      lastLoginAt: true,
       createdAt: true,
       _count: {
         select: {
@@ -39,6 +40,8 @@ export default async function AdminUsersPage() {
     monthlyFee: u.monthlyFee,
     paidAmount: u.paidAmount,
     billingNote: u.billingNote,
+    subscriptionEndsAt: u.subscriptionEndsAt,
+    lastLoginAt: u.lastLoginAt ? u.lastLoginAt.toISOString() : null,
     createdAt: u.createdAt.toISOString(),
     productCount: u._count.products,
     orderCount: u._count.orders,

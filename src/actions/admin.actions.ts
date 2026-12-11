@@ -22,6 +22,7 @@ const createUserSchema = z.object({
   monthlyFee: z.coerce.number().int().min(0).default(0),
   paidAmount: z.coerce.number().int().min(0).default(0),
   billingNote: z.string().trim().optional(),
+  subscriptionEndsAt: z.string().trim().optional(),
 });
 
 export async function createUserAction(
@@ -57,6 +58,7 @@ export async function createUserAction(
       monthlyFee: parsed.data.monthlyFee,
       paidAmount: parsed.data.paidAmount,
       billingNote: parsed.data.billingNote || null,
+      subscriptionEndsAt: parsed.data.subscriptionEndsAt || null,
     },
   });
 
@@ -136,7 +138,12 @@ export async function resetUserPasswordAction(
 
 export async function updateUserBillingAction(
   userId: string,
-  input: { monthlyFee: number; paidAmount: number; billingNote?: string },
+  input: {
+    monthlyFee: number;
+    paidAmount: number;
+    billingNote?: string;
+    subscriptionEndsAt?: string | null;
+  },
 ) {
   await requireAdmin();
   if (!userId) return { error: "User not found" };
@@ -147,6 +154,7 @@ export async function updateUserBillingAction(
       monthlyFee: Math.max(0, Math.round(input.monthlyFee)),
       paidAmount: Math.max(0, Math.round(input.paidAmount)),
       billingNote: input.billingNote?.trim() || null,
+      subscriptionEndsAt: input.subscriptionEndsAt?.trim() || null,
     },
   });
 

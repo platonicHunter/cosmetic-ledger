@@ -1,7 +1,8 @@
 "use client";
 
+import { useState, useTransition } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { logoutAction } from "@/actions/auth.actions";
 import {
   Sparkles,
@@ -17,6 +18,8 @@ import {
   Users,
   Settings,
   BarChart3,
+  X,
+  Loader2,
 } from "lucide-react";
 
 type Props = {
@@ -26,6 +29,9 @@ type Props = {
 
 export default function AppShell({ user, children }: Props) {
   const pathname = usePathname();
+  const router = useRouter();
+  const [signOutOpen, setSignOutOpen] = useState(false);
+  const [isSigningOut, startSignOut] = useTransition();
 
   const navItems =
     user.role === "ADMIN"
@@ -48,6 +54,17 @@ export default function AppShell({ user, children }: Props) {
 
   const mobileItems = navItems.slice(0, 5);
   const initials = user.name.slice(0, 2).toUpperCase();
+
+  function handleConfirmSignOut() {
+    startSignOut(async () => {
+      try {
+        await logoutAction();
+      } finally {
+        router.replace("/login");
+        router.refresh();
+      }
+    });
+  }
 
   return (
     <div className="min-h-screen bg-[#0B0D14] text-slate-100 flex flex-col md:flex-row">
@@ -130,15 +147,14 @@ export default function AppShell({ user, children }: Props) {
         </div>
 
         <div className="pb-12 md:pb-10">
-          <form action={logoutAction}>
-            <button
-              type="submit"
-              className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-sm font-semibold text-rose-300 bg-[#171B2B] hover:bg-rose-500/20 hover:text-rose-200 border border-[#2C334D] hover:border-rose-500/50 transition-all duration-200"
-            >
-              <LogOut className="w-4 h-4" />
-              <span>Sign Out</span>
-            </button>
-          </form>
+          <button
+            type="button"
+            onClick={() => setSignOutOpen(true)}
+            className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-sm font-semibold text-rose-300 bg-[#171B2B] hover:bg-rose-500/20 hover:text-rose-200 border border-[#2C334D] hover:border-rose-500/50 transition-all duration-200"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>Sign Out</span>
+          </button>
         </div>
       </aside>
 
@@ -217,13 +233,9 @@ export default function AppShell({ user, children }: Props) {
               </>
             )}
 
-            {/* Logout ခလုတ်ကို ဘေးသို့ အနည်းငယ်ခွဲထားပြီး မှားမနှိပ်မိစေရန် Confirm ထည့်ပါ */}
             <button
               type="button"
-              onClick={() => {
-                if (!confirm("အကောင့်မှ ထွက်မည်မှာ သေချာပါသလား?")) return;
-                // မူလ logoutAction() သို့မဟုတ် signOut function ကို ဒီနေရာမှာ ခေါ်ပါ
-              }}
+              onClick={() => setSignOutOpen(true)}
               title="Sign Out"
               className="ml-1 p-2 rounded-xl bg-[#171B2B] hover:bg-rose-500/15 text-slate-400 hover:text-rose-300 border border-[#2C334D] transition-colors"
             >
@@ -269,6 +281,69 @@ export default function AppShell({ user, children }: Props) {
           );
         })}
       </nav>
+
+      {/* Sign Out Confirmation Popup Box (Desktop & Mobile) */}
+      {signOutOpen && (
+        <div
+          className="fixed inset-0 z-[100] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in"
+          onClick={() => !isSigningOut && setSignOutOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-3xl bg-[#171B2B] border border-[#2C334D] p-6 shadow-2xl space-y-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 rounded-2xl bg-rose-500/15 border border-rose-500/35 text-rose-400 shrink-0">
+                  <LogOut className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-white">
+                    အကောင့်မှ ထွက်မည်လား?
+                  </h3>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    @{user.username} အကောင့်မှ Sign Out လုပ်ရန် သေချာပါသလား?
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={isSigningOut}
+                onClick={() => setSignOutOpen(false)}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-white/5"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={isSigningOut}
+                onClick={() => setSignOutOpen(false)}
+                className="py-2.5 px-4 rounded-2xl bg-[#0E111B] hover:bg-[#1E2438] text-xs font-semibold text-slate-300 border border-[#2B324B] transition-all"
+              >
+                မထွက်ပါ (Cancel)
+              </button>
+
+              <button
+                type="button"
+                disabled={isSigningOut}
+                onClick={handleConfirmSignOut}
+                className="py-2.5 px-4 rounded-2xl bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 disabled:opacity-60 text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 shadow-lg shadow-rose-950/50 transition-all"
+              >
+                {isSigningOut ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <LogOut className="w-4 h-4" />
+                )}
+                <span>ထွက်မည် (Sign Out)</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -12,6 +12,7 @@ import {
 } from "@/actions/admin.actions";
 import BottomDrawer from "@/components/shared/BottomDrawer";
 import { formatMMK } from "@/lib/constants";
+import { getTodayYangonISO } from "@/lib/date";
 import {
   UserPlus,
   Search,
@@ -23,6 +24,8 @@ import {
   EyeOff,
   ShieldCheck,
   AlertTriangle,
+  CalendarClock,
+  Clock,
 } from "lucide-react";
 
 export type ManagedUserRow = {
@@ -33,10 +36,39 @@ export type ManagedUserRow = {
   monthlyFee: number;
   paidAmount: number;
   billingNote: string | null;
+  subscriptionEndsAt: string | null;
+  lastLoginAt: string | null;
   createdAt: string;
   productCount: number;
   orderCount: number;
 };
+
+function addMonthsISO(baseISO: string, months: number): string {
+  const [y, m, d] = baseISO.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1 + months, d));
+  const yy = dt.getUTCFullYear();
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(dt.getUTCDate()).padStart(2, "0");
+  return `${yy}-${mm}-${dd}`;
+}
+
+function getDaysDiff(fromISO: string, toISO: string): number {
+  const a = Date.parse(`${fromISO}T00:00:00Z`);
+  const b = Date.parse(`${toISO}T00:00:00Z`);
+  return Math.round((b - a) / 86400000);
+}
+
+function formatRelativeTime(isoString: string | null): string {
+  if (!isoString) return "Never logged in";
+  const diffMs = Date.now() - new Date(isoString).getTime();
+  const mins = Math.floor(diffMs / 60000);
+  if (mins < 1) return "Just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  return `${days}d ago`;
+}
 
 export default function UserManagementClient({
   currentAdmin,
@@ -45,10 +77,12 @@ export default function UserManagementClient({
   currentAdmin: { id: string; name: string; username: string };
   users: ManagedUserRow[];
 }) {
+  const todayISO = getTodayYangonISO();
+
   const [search, setSearch] = useState("");
-  const [statusTab, setStatusTab] = useState<"ALL" | "ACTIVE" | "DISABLED">(
-    "ALL",
-  );
+  const [statusTab, setStatusTab] = useState<
+    "ALL" | "ACTIVE" | "EXPIRED" | "DISABLED"
+  >("ALL");
   const [isPending, startTransition] = useTransition();
 
   // Admin Own Profile Drawer
@@ -65,6 +99,7 @@ export default function UserManagementClient({
   const [showCreatePw, setShowCreatePw] = useState(false);
   const [monthlyFee, setMonthlyFee] = useState("0");
   const [paidAmount, setPaidAmount] = useState("0");
+  const [subscriptionEndsAt, setSubscriptionEndsAt] = useState("");
   const [billingNote, setBillingNote] = useState("");
 
   // Reset Password Drawer
@@ -77,14 +112,23 @@ export default function UserManagementClient({
   const [billTarget, setBillTarget] = useState<ManagedUserRow | null>(null);
   const [billFee, setBillFee] = useState("0");
   const [billPaid, setBillPaid] = useState("0");
+  const [billExpiry, setBillExpiry] = useState("");
   const [billNote, setBillNote] = useState("");
 
   // Permanent Delete Confirmation Drawer
   const [deleteTarget, setDeleteTarget] = useState<ManagedUserRow | null>(null);
   const [confirmDeleteUsername, setConfirmDeleteUsername] = useState("");
 
+  const expiredCount = users.filter(
+    (u) => u.subscriptionEndsAt && u.subscriptionEndsAt < todayISO,
+  ).length;
+
   const visible = users.filter((u) => {
-    if (statusTab === "ACTIVE" && !u.isActive) return false;
+    const isExpired = Boolean(
+      u.subscriptionEndsAt && u.subscriptionEndsAt < todayISO,
+    );
+    if (statusTab === "ACTIVE" && (!u.isActive || isExpired)) return false;
+    if (statusTab === "EXPIRED" && !isExpired) return false;
     if (statusTab === "DISABLED" && u.isActive) return false;
     if (search.trim()) {
       const q = search.trim().toLowerCase();
@@ -105,6 +149,7 @@ export default function UserManagementClient({
         confirmPassword,
         monthlyFee: Number(monthlyFee || 0),
         paidAmount: Number(paidAmount || 0),
+        subscriptionEndsAt: subscriptionEndsAt || undefined,
         billingNote,
       });
       if (res?.error) {
@@ -117,6 +162,7 @@ export default function UserManagementClient({
         setConfirmPassword("");
         setMonthlyFee("0");
         setPaidAmount("0");
+        setSubscriptionEndsAt("");
         setBillingNote("");
         toast.success("Shop user account created");
       }
@@ -164,9 +210,10 @@ export default function UserManagementClient({
       await updateUserBillingAction(billTarget.id, {
         monthlyFee: Number(billFee || 0),
         paidAmount: Number(billPaid || 0),
+        subscriptionEndsAt: billExpiry || null,
         billingNote: billNote,
       });
-      toast.success("Billing updated");
+      toast.success("Billing & subscription updated");
       setBillTarget(null);
     });
   }
@@ -198,7 +245,7 @@ export default function UserManagementClient({
             Shop User Accounts
           </h1>
           <p className="text-sm text-slate-400 mt-0.5">
-            Create user accounts, manage subscription billing, and control
+            Create user accounts, manage subscription expiry, and control
             access
           </p>
         </div>
@@ -226,13 +273,24 @@ export default function UserManagementClient({
 
       {/* Filters */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-up delay-75">
-        <div className="inline-flex p-1 rounded-2xl bg-[#111420] border border-[#262C42] self-start">
+        <div className="inline-flex flex-wrap p-1 rounded-2xl bg-[#111420] border border-[#262C42] self-start">
           {(
             [
               { id: "ALL", label: `All (${users.length})` },
               {
                 id: "ACTIVE",
-                label: `Active (${users.filter((u) => u.isActive).length})`,
+                label: `Active (${
+                  users.filter(
+                    (u) =>
+                      u.isActive &&
+                      (!u.subscriptionEndsAt ||
+                        u.subscriptionEndsAt >= todayISO),
+                  ).length
+                })`,
+              },
+              {
+                id: "EXPIRED",
+                label: `Expired (${expiredCount})`,
               },
               {
                 id: "DISABLED",
@@ -276,6 +334,13 @@ export default function UserManagementClient({
         ) : (
           visible.map((u) => {
             const due = Math.max(0, u.monthlyFee - u.paidAmount);
+            const daysLeft = u.subscriptionEndsAt
+              ? getDaysDiff(todayISO, u.subscriptionEndsAt)
+              : null;
+            const isExpired = daysLeft !== null && daysLeft < 0;
+            const isExpiringSoon =
+              daysLeft !== null && daysLeft >= 0 && daysLeft <= 5;
+
             return (
               <div
                 key={u.id}
@@ -291,13 +356,40 @@ export default function UserManagementClient({
                     </span>
                     <span
                       className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
-                        u.isActive
-                          ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/40"
-                          : "bg-rose-500/15 text-rose-300 border-rose-500/40"
+                        !u.isActive
+                          ? "bg-rose-500/15 text-rose-300 border-rose-500/40"
+                          : isExpired
+                          ? "bg-amber-500/20 text-amber-300 border-amber-500/45"
+                          : "bg-emerald-500/15 text-emerald-300 border-emerald-500/40"
                       }`}
                     >
-                      {u.isActive ? "ACTIVE" : "DISABLED"}
+                      {!u.isActive
+                        ? "DISABLED"
+                        : isExpired
+                        ? "EXPIRED (AUTO-LOCKED)"
+                        : "ACTIVE"}
                     </span>
+
+                    {u.subscriptionEndsAt && (
+                      <span
+                        className={`text-[11px] font-mono px-2.5 py-0.5 rounded-full border inline-flex items-center gap-1 ${
+                          isExpired
+                            ? "bg-rose-500/15 text-rose-300 border-rose-500/40"
+                            : isExpiringSoon
+                            ? "bg-amber-500/15 text-amber-300 border-amber-500/40"
+                            : "bg-[#0F121D] text-slate-300 border-[#2C334D]"
+                        }`}
+                      >
+                        <CalendarClock className="w-3 h-3" />
+                        <span>
+                          Exp: {u.subscriptionEndsAt} (
+                          {isExpired
+                            ? `${Math.abs(daysLeft!)}d overdue`
+                            : `${daysLeft}d left`}
+                          )
+                        </span>
+                      </span>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400">
@@ -330,6 +422,10 @@ export default function UserManagementClient({
                         Due: {formatMMK(due)}
                       </span>
                     )}
+                    <span className="inline-flex items-center gap-1 text-slate-400">
+                      <Clock className="w-3 h-3 text-slate-500" />
+                      <span>{formatRelativeTime(u.lastLoginAt)}</span>
+                    </span>
                     {u.billingNote && (
                       <span className="text-slate-500">• {u.billingNote}</span>
                     )}
@@ -343,6 +439,7 @@ export default function UserManagementClient({
                       setBillTarget(u);
                       setBillFee(String(u.monthlyFee));
                       setBillPaid(String(u.paidAmount));
+                      setBillExpiry(u.subscriptionEndsAt ?? "");
                       setBillNote(u.billingNote ?? "");
                     }}
                     className="px-3 py-2 text-xs font-semibold rounded-xl bg-[#0F121D] hover:bg-[#232940] text-slate-200 border border-[#2C334D] inline-flex items-center gap-1.5"
@@ -416,7 +513,7 @@ export default function UserManagementClient({
         open={createOpen}
         onClose={() => setCreateOpen(false)}
         title="Create Shop User Account"
-        subtitle="Set login credentials and monthly subscription fee"
+        subtitle="Set login credentials, subscription fee, and expiry date"
       >
         <form onSubmit={handleCreateUser} className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
@@ -514,6 +611,40 @@ export default function UserManagementClient({
                 className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl font-mono text-sm text-slate-100"
               />
             </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-semibold text-slate-300">
+                Subscription Expiry Date (Optional)
+              </label>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSubscriptionEndsAt(addMonthsISO(todayISO, 1))
+                  }
+                  className="px-2 py-0.5 rounded-lg bg-[#171B2B] hover:bg-[#232940] text-[11px] font-semibold text-emerald-300 border border-[#2C334D]"
+                >
+                  +1 Month
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSubscriptionEndsAt(addMonthsISO(todayISO, 12))
+                  }
+                  className="px-2 py-0.5 rounded-lg bg-[#171B2B] hover:bg-[#232940] text-[11px] font-semibold text-sky-300 border border-[#2C334D]"
+                >
+                  +1 Year
+                </button>
+              </div>
+            </div>
+            <input
+              type="date"
+              value={subscriptionEndsAt}
+              onChange={(e) => setSubscriptionEndsAt(e.target.value)}
+              className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl font-mono text-sm text-slate-100"
+            />
           </div>
 
           <input
@@ -614,7 +745,7 @@ export default function UserManagementClient({
         </form>
       </BottomDrawer>
 
-      {/* User Billing Drawer */}
+      {/* User Billing & Subscription Drawer */}
       <BottomDrawer
         open={Boolean(billTarget)}
         onClose={() => setBillTarget(null)}
@@ -647,6 +778,58 @@ export default function UserManagementClient({
               />
             </div>
           </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-semibold text-slate-300">
+                Subscription Expiry Date
+              </label>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const base =
+                      billExpiry && billExpiry > todayISO
+                        ? billExpiry
+                        : todayISO;
+                    setBillExpiry(addMonthsISO(base, 1));
+                  }}
+                  className="px-2 py-0.5 rounded-lg bg-[#171B2B] hover:bg-[#232940] text-[11px] font-semibold text-emerald-300 border border-[#2C334D]"
+                >
+                  +1 Month
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const base =
+                      billExpiry && billExpiry > todayISO
+                        ? billExpiry
+                        : todayISO;
+                    setBillExpiry(addMonthsISO(base, 12));
+                  }}
+                  className="px-2 py-0.5 rounded-lg bg-[#171B2B] hover:bg-[#232940] text-[11px] font-semibold text-sky-300 border border-[#2C334D]"
+                >
+                  +1 Year
+                </button>
+                {billExpiry && (
+                  <button
+                    type="button"
+                    onClick={() => setBillExpiry("")}
+                    className="px-2 py-0.5 rounded-lg bg-[#171B2B] hover:bg-rose-500/20 text-[11px] text-slate-400 hover:text-rose-300 border border-[#2C334D]"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+            </div>
+            <input
+              type="date"
+              value={billExpiry}
+              onChange={(e) => setBillExpiry(e.target.value)}
+              className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl font-mono text-sm text-slate-100"
+            />
+          </div>
+
           <input
             type="text"
             placeholder="Billing note"

@@ -50,6 +50,8 @@ model User {
   monthlyFee         Int      @default(0)
   paidAmount         Int      @default(0)
   billingNote        String?
+  subscriptionEndsAt String?   
+  lastLoginAt        DateTime? 
   shopPhone          String?
   shopAddress        String?
   receiptFooter      String?

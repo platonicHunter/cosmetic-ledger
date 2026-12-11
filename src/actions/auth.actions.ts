@@ -29,6 +29,10 @@ export async function loginAction(input: { username: string; password: string })
   if (!valid) {
     return { error: "Invalid password" };
   }
+  await prisma.user.update({
+  where: { id: user.id },
+  data: { lastLoginAt: new Date() },
+});
 
   await createSession({ userId: user.id, role: user.role });
   redirect("/");
