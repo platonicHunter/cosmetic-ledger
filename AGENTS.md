@@ -3,10 +3,10 @@
 ## 1. Project Overview
 
 - **Product:** Multi-tenant Retail POS, Inventory & Accounting SaaS (`Ledger Book`, repo: `cosmetic-ledger`) designed for local retail shops in Myanmar (general retail & cosmetics).
-- **Tech Stack:** Next.js (App Router), TypeScript, Tailwind CSS, Prisma ORM, PostgreSQL, `lucide-react`, `bcryptjs`.
+- **Tech Stack:** Next.js (App Router), TypeScript, Tailwind CSS, shadcn/ui, Prisma ORM (custom output at `src/generated/prisma`), PostgreSQL, `lucide-react`, `bcryptjs`.
 - **Roles:**
-  - `ADMIN`: SaaS platform owner (manages shop tenants, subscriptions, categories, announcements, demo accounts, and audit logs).
-  - `USER`: Individual shop tenant (isolated strictly by `userId`).
+  - `ADMIN`: SaaS platform owner (manages shop tenants, subscriptions, product categories, announcements, demo accounts, and audit logs).
+  - `USER`: Individual shop tenant (strictly isolated by `userId`).
 
 ## 2. Critical Domain & Accounting Rules (DO NOT VIOLATE)
 
@@ -17,32 +17,51 @@
 3. **Currency & Payment Channels:**
    - Currency is Myanmar Kyat (`MMK`), stored as integers and formatted via `formatMMK()`.
    - Supported payment methods (`PAYMENT_METHODS` in `src/lib/constants.ts`): `CASH`, `KPAY`, `WAVEPAY`, `AYAPAY`.
-4. **Inventory & Profit Integrity:**
+4. **Inventory, Profit & Period Lock Integrity:**
    - Current stock is computed dynamically from `StockIn` + `StockAdjustment` - `OrderItem` (accounting for `returnedQty`).
    - Costing uses Weighted Average Cost (WAC); net revenue and gross/net profit must always deduct `returnedQty`, `discount`, `Expense`, and `DAMAGED`/`EXPIRED` stock write-offs.
-   - Respect Month-End Period Lock rules before mutating closed-period transactions.
+   - **Month-End Period Lock (`src/lib/period-lock.ts`):** Always enforce period lock validation before creating, editing, or deleting backdated financial/inventory transactions.
 
 ## 3. Database & Prisma Conventions
 
-- **Schema:** `prisma/schema.prisma`
+- **Generated Client:** Prisma client is generated to `src/generated/prisma` (`client.ts`, `models/*`). Always import Prisma types/client via `@/lib/prisma` or `@/generated/prisma/client`.
+- **Models:** `User`, `ProductCategory`, `Product`, `StockIn`, `StockAdjustment`, `Customer`, `Order`, `OrderItem`, `SalesReturn`, `SalesReturnItem`, `CustomerPayment`, `Supplier`, `SupplierPayment`, `Expense`, `CashbookEntry`, `SubscriptionPayment`, `SystemAnnouncement`, `AdminAuditLog`.
 - **Safe User Deletion:** `OrderItem.productId` uses `onDelete: Restrict` to protect historical sales from accidental product deletion. Never call raw `prisma.user.delete()` directly—always use `deleteShopUsersSafely(userIds)` from `src/lib/demo-shop-seed.ts`, which deletes child records in dependency order inside a `$transaction`:
   `SalesReturnItem` → `SalesReturn` → `CustomerPayment` / `SupplierPayment` → `OrderItem` → `Order` → `StockIn` / `StockAdjustment` / `Expense` → `Product` / `Customer` / `Supplier` → `SubscriptionPayment` / `SystemAnnouncement` → `User`.
 - **Commands:**
   - Sync schema: `npx prisma db push`
-  - Regenerate client: `npx prisma generate` (also runs automatically on `postinstall` and `build`).
+  - Regenerate client: `npx prisma generate` (runs automatically via `postinstall` and `build` scripts).
 
-## 4. Folder & Architecture Conventions
+## 4. Directory Structure & Architecture
 
-- `src/app/(dashboard)/` — Main authenticated workspace (`/`, `/sales`, `/products`, `/customers`, `/suppliers`, `/cashbook`, `/expenses`, `/reports`, and `/admin/*`).
-- `src/actions/` — Server Actions (`admin.actions.ts`, etc.). Keep business logic and validation in Server Actions; keep seeding/cleanup utilities in `src/lib/`.
-- `src/components/` — Modular UI components (`admin/AdminAuditLogCard.tsx`, `admin/AdminAnnouncementBox.tsx`, etc.).
-- `src/lib/` — Shared utilities (`prisma.ts`, `auth.ts`, `date.ts`, `constants.ts`, `demo-shop-seed.ts`).
+- `src/proxy.ts` — Route protection, session verification, and role-based access routing.
+- `src/actions/` — Server Actions (`admin.actions.ts`, `announcement.actions.ts`, `auth.actions.ts`, `cashbook.actions.ts`, `customer.actions.ts`, `expense.actions.ts`, `export.actions.ts`, `order.actions.ts`, `settings.actions.ts`, `stock.actions.ts`, `supplier.actions.ts`).
+- `src/app/`
+  - `(dashboard)/` — Authenticated workspace (`/`, `/sales`, `/products`, `/customers`, `/customers/[id]`, `/suppliers`, `/suppliers/[id]`, `/cashbook`, `/expenses`, `/reports`, `/settings`, `/admin/users`, `/admin/categories`).
+  - `api/announcements/route.ts` — Live announcement polling/fetch endpoint.
+  - `login/page.tsx` — Authentication entry point.
+  - `manifest.ts` & `favicon.ico` — PWA manifest and app icon metadata.
+- `src/components/`
+  - `admin/` — `AdminAnnouncementBox`, `AdminAuditLogCard`, `CategoryManagementClient`, `UserManagementClient`.
+  - `cashbook/` — `CashbookClient`.
+  - `customers/` — `CustomerDetailClient`, `CustomersClient`.
+  - `dashboard/` — `AnnouncementBanner`.
+  - `expenses/` — `ExpensesClient`.
+  - `layout/` — `AppShell`.
+  - `products/` — `ProductsClient`.
+  - `reports/` — `ReportsClient`.
+  - `sales/` — `ReceiptVoucherModal`, `SalesClient`, `SalesReturnModal`.
+  - `settings/` — `SettingsClient`.
+  - `shared/` — Reusable domain & mobile UI (`BottomDrawer`, `DatePicker`, `EntityCombobox`, `ExcelExportButton`, `PaymentMethodPicker`, `VoucherCard`).
+  - `suppliers/` — `SupplierDetailClient`, `SuppliersClient`.
+  - `ui/` — shadcn/ui primitives.
+- `src/lib/` — Core utilities (`auth.ts`, `constants.ts`, `date.ts`, `demo-shop-seed.ts`, `period-lock.ts`, `prisma.ts`, `utils.ts`).
 
-## 5. UI / UX & Bilingual Guidelines
+## 5. UI / UX & Performance Guidelines
 
 - **Theme:** Dark navy surface (`#0F121D` base, `#171B2B` cards, `#2C334D` borders) with Rose/Pink (`rose-500` / `pink-600`) primary accents and monospace (`font-mono`) for all currency figures, dates, and `@username` handles.
-- **Language:** Support bilingual English & Myanmar (Burmese) labels naturally where user-facing shop workflows require clarity.
-- **Performance:** Paginate or limit large lists (e.g., `take: 300` server fetch with `slice(0, 10)` default UI view + date filters) and prefer Prisma `_sum` / `groupBy` aggregations over loading full tables into memory.
+- **Mobile-First UX:** Use `BottomDrawer` and `PaymentMethodPicker` / `EntityCombobox` patterns consistently across POS and ledger modals; support bilingual English & Myanmar (Burmese) labels naturally.
+- **Query Performance:** Limit large list queries (e.g., `take: 300` server fetch with `slice(0, 10)` default UI view + date filters as in `AdminAuditLogCard`) and prefer Prisma `_sum` / `groupBy` aggregations over loading full tables into memory.
 
 ## 6. Git & Deployment Workflow
 
