@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { getTodayYangonISO } from "@/lib/date";
 import { formatMMK, PAYMENT_METHODS } from "@/lib/constants";
 import AdminAnnouncementBox from "@/components/admin/AdminAnnouncementBox";
+import AdminAuditLogCard from "@/components/admin/AdminAuditLogCard";
 import {
   Sparkles,
   Plus,
@@ -25,9 +26,6 @@ export default async function DashboardHomePage() {
   if (!user) redirect("/login");
 
   // =========================================================
-  // ADMIN OVERVIEW
-  // =========================================================
- // =========================================================
   // ADMIN OVERVIEW
   // =========================================================
   if (user.role === "ADMIN") {
@@ -56,7 +54,7 @@ export default async function DashboardHomePage() {
       }),
       prisma.adminAuditLog.findMany({
         orderBy: { createdAt: "desc" },
-        take: 10,
+        take: 300,
       }),
     ]);
 
@@ -260,53 +258,16 @@ export default async function DashboardHomePage() {
           }))}
         />
 
-        {/* Admin Audit Log */}
-        <div className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="font-bold text-base text-white">
-              Admin Audit Log (Recent Activity)
-            </h2>
-            <span className="text-xs text-slate-400">Last 10 actions</span>
-          </div>
-
-          {recentAuditLogs.length === 0 ? (
-            <p className="text-xs text-slate-400 text-center py-4">
-              No admin actions logged yet.
-            </p>
-          ) : (
-            <div className="space-y-2">
-              {recentAuditLogs.map((log) => (
-                <div
-                  key={log.id}
-                  className="px-4 py-2.5 rounded-2xl bg-[#0F121D] border border-[#262C42] flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs"
-                >
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono font-bold px-2 py-0.5 rounded-md bg-indigo-500/15 text-indigo-300 border border-indigo-500/35 text-[10px]">
-                      {log.action}
-                    </span>
-                    {log.targetName && (
-                      <span className="font-semibold text-slate-200">
-                        {log.targetName}
-                      </span>
-                    )}
-                    {log.detail && (
-                      <span className="text-slate-400">— {log.detail}</span>
-                    )}
-                  </div>
-                  <span className="font-mono text-[11px] text-slate-500 shrink-0">
-                    {log.createdAt.toLocaleString("en-GB", {
-                      timeZone: "Asia/Yangon",
-                      day: "2-digit",
-                      month: "short",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+        {/* Admin Audit Log (Last 10 by default + Date Filter) */}
+        <AdminAuditLogCard
+          logs={recentAuditLogs.map((l) => ({
+            id: l.id,
+            action: l.action,
+            target: l.targetName ?? "",
+            detail: l.detail,
+            createdAt: l.createdAt.toISOString(),
+          }))}
+        />
       </div>
     );
   }
@@ -430,11 +391,11 @@ export default async function DashboardHomePage() {
   const todayPaid = todayOrders.reduce((s, o) => s + o.paidAmount, 0);
   const todayUnpaid = todayOrders.reduce(
     (s, o) => s + Math.max(0, o.totalAmount - o.paidAmount),
-    0
+    0,
   );
   const todayNetProductRev = todayOrders.reduce(
     (s, o) => s + Math.max(0, o.subtotal - o.discount),
-    0
+    0,
   );
   const todayCost = todayOrders.reduce(
     (s, o) =>
@@ -442,9 +403,9 @@ export default async function DashboardHomePage() {
       o.items.reduce(
         (isum, it) =>
           isum + it.unitCost * Math.max(0, it.quantity - it.returnedQty),
-        0
+        0,
       ),
-    0
+    0,
   );
   const todayProfit = todayNetProductRev - todayCost;
 
@@ -453,11 +414,11 @@ export default async function DashboardHomePage() {
   const monthPaid = monthOrders.reduce((s, o) => s + o.paidAmount, 0);
   const monthUnpaid = monthOrders.reduce(
     (s, o) => s + Math.max(0, o.totalAmount - o.paidAmount),
-    0
+    0,
   );
   const monthNetProductRev = monthOrders.reduce(
     (s, o) => s + Math.max(0, o.subtotal - o.discount),
-    0
+    0,
   );
   const monthCost = monthOrders.reduce(
     (s, o) =>
@@ -465,15 +426,15 @@ export default async function DashboardHomePage() {
       o.items.reduce(
         (isum, it) =>
           isum + it.unitCost * Math.max(0, it.quantity - it.returnedQty),
-        0
+        0,
       ),
-    0
+    0,
   );
   const monthGrossProfit = monthNetProductRev - monthCost;
   const monthExpenseTotal = monthExpenses._sum.amount ?? 0;
   const monthWriteOffLoss = monthWriteOffs.reduce(
     (s, adj) => s + Math.abs(adj.quantity) * adj.product.defaultCostPrice,
-    0
+    0,
   );
   const monthNetProfit =
     monthGrossProfit - monthExpenseTotal - monthWriteOffLoss;
@@ -483,14 +444,14 @@ export default async function DashboardHomePage() {
   for (const p of monthPayments) {
     channelMap.set(
       p.paymentMethod,
-      (channelMap.get(p.paymentMethod) ?? 0) + p.amount
+      (channelMap.get(p.paymentMethod) ?? 0) + p.amount,
     );
   }
   for (const o of monthOrders) {
     if (o._count.payments === 0 && o.paidAmount > 0 && o.paymentMethod) {
       channelMap.set(
         o.paymentMethod,
-        (channelMap.get(o.paymentMethod) ?? 0) + o.paidAmount
+        (channelMap.get(o.paymentMethod) ?? 0) + o.paidAmount,
       );
     }
   }
@@ -506,7 +467,7 @@ export default async function DashboardHomePage() {
       (o) =>
         activeCustomerIds.has(o.customerId) &&
         o._count.payments === 0 &&
-        o.paidAmount > 0
+        o.paidAmount > 0,
     )
     .reduce((s, o) => s + o.paidAmount, 0);
   const custLoggedPaid = allCustomerPayments
@@ -514,7 +475,7 @@ export default async function DashboardHomePage() {
     .reduce((s, p) => s + (p._sum.amount ?? 0), 0);
   const totalCustomerReceivable = Math.max(
     0,
-    custOpening + custOrdered - (custLegacyPaid + custLoggedPaid)
+    custOpening + custOrdered - (custLegacyPaid + custLoggedPaid),
   );
 
   // All-time Supplier Payable Due
@@ -530,13 +491,13 @@ export default async function DashboardHomePage() {
 
   // Low stock calculation
   const inMap = new Map(
-    stockInSums.map((s) => [s.productId, s._sum.quantity ?? 0])
+    stockInSums.map((s) => [s.productId, s._sum.quantity ?? 0]),
   );
   const adjMap = new Map(
-    adjustmentSums.map((a) => [a.productId, a._sum.quantity ?? 0])
+    adjustmentSums.map((a) => [a.productId, a._sum.quantity ?? 0]),
   );
   const soldMap = new Map(
-    soldSums.map((o) => [o.productId, o._sum.quantity ?? 0])
+    soldSums.map((o) => [o.productId, o._sum.quantity ?? 0]),
   );
 
   const lowStockProducts = products
