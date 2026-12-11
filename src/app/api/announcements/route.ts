@@ -11,7 +11,7 @@ export async function GET() {
   const [dbUser, announcements] = await Promise.all([
     prisma.user.findUnique({
       where: { id: user.id },
-      select: { monthlyFee: true, paidAmount: true },
+      select: { monthlyFee: true, paidAmount: true, lastLoginAt: true },
     }),
     prisma.systemAnnouncement.findMany({
       where: {
@@ -22,6 +22,14 @@ export async function GET() {
       select: { id: true, targetUserId: true, message: true, type: true },
     }),
   ]);
+
+  const fiveMinsAgo = Date.now() - 5 * 60 * 1000;
+  if (!dbUser?.lastLoginAt || dbUser.lastLoginAt.getTime() < fiveMinsAgo) {
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { lastLoginAt: new Date() },
+    });
+  }
 
   const billingDue = Math.max(
     0,

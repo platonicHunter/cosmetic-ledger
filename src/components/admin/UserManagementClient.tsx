@@ -9,9 +9,11 @@ import {
   resetUserPasswordAction,
   updateUserBillingAction,
   deleteUserAction,
+  recordSubscriptionPaymentAction,
+  deleteSubscriptionPaymentAction,
 } from "@/actions/admin.actions";
 import BottomDrawer from "@/components/shared/BottomDrawer";
-import { formatMMK } from "@/lib/constants";
+import { formatMMK, PAYMENT_METHODS } from "@/lib/constants";
 import { getTodayYangonISO } from "@/lib/date";
 import {
   UserPlus,
@@ -26,7 +28,18 @@ import {
   AlertTriangle,
   CalendarClock,
   Clock,
+  ReceiptText,
+  BadgeDollarSign,
 } from "lucide-react";
+
+export type SubscriptionPaymentRow = {
+  id: string;
+  amount: number;
+  paymentMethod: string;
+  monthsAdded: number;
+  paidDate: string;
+  note: string | null;
+};
 
 export type ManagedUserRow = {
   id: string;
@@ -41,6 +54,7 @@ export type ManagedUserRow = {
   createdAt: string;
   productCount: number;
   orderCount: number;
+  payments: SubscriptionPaymentRow[];
 };
 
 function addMonthsISO(baseISO: string, months: number): string {
@@ -108,12 +122,26 @@ export default function UserManagementClient({
   const [confirmNewPw, setConfirmNewPw] = useState("");
   const [showResetPw, setShowResetPw] = useState(false);
 
-  // Billing Drawer
+  // Billing Settings Drawer
   const [billTarget, setBillTarget] = useState<ManagedUserRow | null>(null);
   const [billFee, setBillFee] = useState("0");
   const [billPaid, setBillPaid] = useState("0");
   const [billExpiry, setBillExpiry] = useState("");
   const [billNote, setBillNote] = useState("");
+
+  // Record Subscription Payment Drawer
+  const [payTarget, setPayTarget] = useState<ManagedUserRow | null>(null);
+  const [payAmount, setPayAmount] = useState("");
+  const [payMethod, setPayMethod] = useState<
+    "CASH" | "KPAY" | "WAVEPAY" | "AYAPAY"
+  >("KPAY");
+  const [payMonths, setPayMonths] = useState("1");
+  const [payDate, setPayDate] = useState(todayISO);
+  const [payNote, setPayNote] = useState("");
+
+  // Payment History Drawer
+  const [historyTargetId, setHistoryTargetId] = useState<string | null>(null);
+  const historyTarget = users.find((u) => u.id === historyTargetId) ?? null;
 
   // Permanent Delete Confirmation Drawer
   const [deleteTarget, setDeleteTarget] = useState<ManagedUserRow | null>(null);
@@ -218,6 +246,29 @@ export default function UserManagementClient({
     });
   }
 
+  function handleRecordPayment(e: React.FormEvent) {
+    e.preventDefault();
+    if (!payTarget) return;
+    startTransition(async () => {
+      const res = await recordSubscriptionPaymentAction({
+        userId: payTarget.id,
+        amount: Number(payAmount || 0),
+        paymentMethod: payMethod,
+        monthsAdded: Number(payMonths || 0),
+        paidDate: payDate,
+        note: payNote,
+      });
+      if (res?.error) {
+        toast.error(res.error);
+      } else {
+        toast.success(
+          `Recorded ${formatMMK(Number(payAmount))} for ${payTarget.name}`,
+        );
+        setPayTarget(null);
+      }
+    });
+  }
+
   function handlePermanentDelete(e: React.FormEvent) {
     e.preventDefault();
     if (!deleteTarget) return;
@@ -245,7 +296,7 @@ export default function UserManagementClient({
             Shop User Accounts
           </h1>
           <p className="text-sm text-slate-400 mt-0.5">
-            Create user accounts, manage subscription expiry, and control
+            Create user accounts, record subscription payments, and control
             access
           </p>
         </div>
@@ -436,6 +487,33 @@ export default function UserManagementClient({
                   <button
                     type="button"
                     onClick={() => {
+                      setPayTarget(u);
+                      setPayAmount(
+                        String(due > 0 ? due : u.monthlyFee > 0 ? u.monthlyFee : ""),
+                      );
+                      setPayMethod("KPAY");
+                      setPayMonths("1");
+                      setPayDate(todayISO);
+                      setPayNote("");
+                    }}
+                    className="px-3 py-2 text-xs font-semibold rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 inline-flex items-center gap-1.5"
+                  >
+                    <BadgeDollarSign className="w-3.5 h-3.5" />
+                    <span>+ Pay</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setHistoryTargetId(u.id)}
+                    className="px-3 py-2 text-xs font-semibold rounded-xl bg-[#0F121D] hover:bg-[#232940] text-slate-200 border border-[#2C334D] inline-flex items-center gap-1.5"
+                  >
+                    <ReceiptText className="w-3.5 h-3.5 text-sky-400" />
+                    <span>History ({u.payments.length})</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
                       setBillTarget(u);
                       setBillFee(String(u.monthlyFee));
                       setBillPaid(String(u.paidAmount));
@@ -507,6 +585,165 @@ export default function UserManagementClient({
           })
         )}
       </div>
+
+      {/* Record Subscription Payment Drawer */}
+      <BottomDrawer
+        open={Boolean(payTarget)}
+        onClose={() => setPayTarget(null)}
+        title={payTarget ? `Record Payment — ${payTarget.name}` : ""}
+        subtitle="Logs payment receipt, updates paid total, and extends subscription expiry"
+      >
+        <form onSubmit={handleRecordPayment} className="space-y-4">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                Amount Received (MMK)
+              </label>
+              <input
+                type="number"
+                required
+                min={1}
+                placeholder="30000"
+                value={payAmount}
+                onChange={(e) => setPayAmount(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl font-mono text-sm text-slate-100"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                Payment Date
+              </label>
+              <input
+                type="date"
+                required
+                value={payDate}
+                onChange={(e) => setPayDate(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl font-mono text-sm text-slate-100"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                Payment Channel
+              </label>
+              <select
+                value={payMethod}
+                onChange={(e) =>
+                  setPayMethod(
+                    e.target.value as "CASH" | "KPAY" | "WAVEPAY" | "AYAPAY",
+                  )
+                }
+                className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
+              >
+                {PAYMENT_METHODS.map((pm) => (
+                  <option key={pm.value} value={pm.value}>
+                    {pm.shortLabel}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                Extend Subscription
+              </label>
+              <select
+                value={payMonths}
+                onChange={(e) => setPayMonths(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
+              >
+                <option value="1">+1 Month</option>
+                <option value="3">+3 Months</option>
+                <option value="6">+6 Months</option>
+                <option value="12">+1 Year (12 Months)</option>
+                <option value="0">Do not extend date</option>
+              </select>
+            </div>
+          </div>
+
+          <input
+            type="text"
+            placeholder="Transaction ID or note (e.g. KPay #8821)"
+            value={payNote}
+            onChange={(e) => setPayNote(e.target.value)}
+            className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
+          />
+
+          <button
+            type="submit"
+            disabled={isPending}
+            className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-2xl"
+          >
+            Save Payment Receipt
+          </button>
+        </form>
+      </BottomDrawer>
+
+      {/* Subscription Payment History Drawer */}
+      <BottomDrawer
+        open={Boolean(historyTarget)}
+        onClose={() => setHistoryTargetId(null)}
+        title={
+          historyTarget ? `Payment History — ${historyTarget.name}` : ""
+        }
+        subtitle="All recorded subscription receipts for this shop"
+      >
+        {historyTarget && (
+          <div className="space-y-3">
+            {historyTarget.payments.length === 0 ? (
+              <p className="text-xs text-slate-400 text-center py-6">
+                No payment receipts recorded yet.
+              </p>
+            ) : (
+              historyTarget.payments.map((p) => (
+                <div
+                  key={p.id}
+                  className="p-3.5 rounded-2xl bg-[#0E111B] border border-[#2B324B] flex items-center justify-between gap-3"
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono font-bold text-sm text-emerald-300">
+                        {formatMMK(p.amount)}
+                      </span>
+                      <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-[#171B2B] text-slate-300 border border-[#2C334D]">
+                        {p.paymentMethod}
+                      </span>
+                      {p.monthsAdded > 0 && (
+                        <span className="text-[11px] text-sky-300">
+                          +{p.monthsAdded} mo
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-400">
+                      Date: <span className="font-mono">{p.paidDate}</span>
+                      {p.note ? ` • ${p.note}` : ""}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={isPending}
+                    onClick={() =>
+                      startTransition(async () => {
+                        const res = await deleteSubscriptionPaymentAction(p.id);
+                        if (res?.error) toast.error(res.error);
+                        else toast.success("Payment entry removed");
+                      })
+                    }
+                    className="p-2 rounded-xl text-slate-400 hover:text-rose-300 hover:bg-rose-500/15"
+                    title="Delete entry"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+      </BottomDrawer>
 
       {/* Create User Drawer */}
       <BottomDrawer
@@ -745,11 +982,11 @@ export default function UserManagementClient({
         </form>
       </BottomDrawer>
 
-      {/* User Billing & Subscription Drawer */}
+      {/* User Billing Settings Drawer */}
       <BottomDrawer
         open={Boolean(billTarget)}
         onClose={() => setBillTarget(null)}
-        title={billTarget ? `Subscription Billing — ${billTarget.name}` : ""}
+        title={billTarget ? `Billing Settings — ${billTarget.name}` : ""}
       >
         <form onSubmit={handleSaveBilling} className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
@@ -767,7 +1004,7 @@ export default function UserManagementClient({
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Paid Amount (MMK)
+                Total Paid (MMK)
               </label>
               <input
                 type="number"
@@ -842,7 +1079,7 @@ export default function UserManagementClient({
             disabled={isPending}
             className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-2xl"
           >
-            Save Billing
+            Save Billing Settings
           </button>
         </form>
       </BottomDrawer>

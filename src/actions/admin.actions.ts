@@ -25,6 +25,15 @@ const createUserSchema = z.object({
   subscriptionEndsAt: z.string().trim().optional(),
 });
 
+const recordSubscriptionPaymentSchema = z.object({
+  userId: z.string().min(1),
+  amount: z.coerce.number().int().min(1, "Amount must be greater than 0"),
+  paymentMethod: z.enum(["CASH", "KPAY", "WAVEPAY", "AYAPAY"]).default("KPAY"),
+  monthsAdded: z.coerce.number().int().min(0).default(1),
+  paidDate: z.string().min(10),
+  note: z.string().trim().optional(),
+});
+
 export async function createUserAction(
   input: z.input<typeof createUserSchema>,
 ) {
@@ -261,6 +270,90 @@ export async function deleteCategoryAction(categoryId: string) {
 
   revalidatePath("/admin/categories");
   revalidatePath("/products");
+  revalidatePath("/");
+  return { success: true };
+}
+
+function addMonthsToISO(baseISO: string, months: number): string {
+  const [y, m, d] = baseISO.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1 + months, d));
+  const yy = dt.getUTCFullYear();
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(dt.getUTCDate()).padStart(2, "0");
+  return `${yy}-${mm}-${dd}`;
+}
+
+export async function recordSubscriptionPaymentAction(
+  input: z.input<typeof recordSubscriptionPaymentSchema>,
+) {
+  await requireAdmin();
+  const parsed = recordSubscriptionPaymentSchema.safeParse(input);
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0].message };
+  }
+
+  const target = await prisma.user.findUnique({
+    where: { id: parsed.data.userId },
+    select: { id: true, paidAmount: true, subscriptionEndsAt: true },
+  });
+  if (!target) return { error: "Shop account not found" };
+
+  // လက်ရှိ သက်တမ်းမကုန်သေးရင် ကုန်မယ့်ရက်ကနေ ဆက်တိုးမယ်၊ ကုန်ပြီးသားဆို ဒီနေ့ကနေ စတိုးမယ်
+  const baseDate =
+    target.subscriptionEndsAt && target.subscriptionEndsAt > parsed.data.paidDate
+      ? target.subscriptionEndsAt
+      : parsed.data.paidDate;
+
+  const nextExpiry =
+    parsed.data.monthsAdded > 0
+      ? addMonthsToISO(baseDate, parsed.data.monthsAdded)
+      : target.subscriptionEndsAt;
+
+  await prisma.$transaction([
+    prisma.subscriptionPayment.create({
+      data: {
+        userId: target.id,
+        amount: parsed.data.amount,
+        paymentMethod: parsed.data.paymentMethod,
+        monthsAdded: parsed.data.monthsAdded,
+        paidDate: parsed.data.paidDate,
+        note: parsed.data.note || null,
+      },
+    }),
+    prisma.user.update({
+      where: { id: target.id },
+      data: {
+        paidAmount: target.paidAmount + parsed.data.amount,
+        subscriptionEndsAt: nextExpiry,
+        isActive: true, // ငွေသွင်းလိုက်တာနဲ့ Auto-Unlock ပြန်ဖွင့်ပေးမည်
+      },
+    }),
+  ]);
+
+  revalidatePath("/admin/users");
+  revalidatePath("/");
+  return { success: true };
+}
+
+export async function deleteSubscriptionPaymentAction(paymentId: string) {
+  await requireAdmin();
+  const payment = await prisma.subscriptionPayment.findUnique({
+    where: { id: paymentId },
+    include: { user: { select: { id: true, paidAmount: true } } },
+  });
+  if (!payment) return { error: "Payment record not found" };
+
+  await prisma.$transaction([
+    prisma.subscriptionPayment.delete({ where: { id: paymentId } }),
+    prisma.user.update({
+      where: { id: payment.userId },
+      data: {
+        paidAmount: Math.max(0, payment.user.paidAmount - payment.amount),
+      },
+    }),
+  ]);
+
+  revalidatePath("/admin/users");
   revalidatePath("/");
   return { success: true };
 }

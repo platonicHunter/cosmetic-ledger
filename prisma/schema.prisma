@@ -70,7 +70,8 @@ model User {
   expenses         Expense[]
   cashbookEntries  CashbookEntry[]
   salesReturns     SalesReturn[]
-  announcements    SystemAnnouncement[]
+  announcements        SystemAnnouncement[]
+  subscriptionPayments SubscriptionPayment[]
 }
 
 model ProductCategory {
@@ -349,4 +350,19 @@ model SystemAnnouncement {
   targetUser User? @relation(fields: [targetUserId], references: [id], onDelete: Cascade)
 
   @@index([targetUserId, isActive])
+}
+
+model SubscriptionPayment {
+  id           String   @id @default(cuid())
+  userId       String
+  amount       Int
+  paymentMethod String  @default("KPAY") // CASH, KPAY, WAVEPAY, AYAPAY
+  monthsAdded  Int      @default(1)
+  paidDate     String   // YYYY-MM-DD (Yangon date)
+  note         String?
+  createdAt    DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, paidDate])
 }

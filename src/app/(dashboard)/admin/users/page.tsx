@@ -23,6 +23,17 @@ export default async function AdminUsersPage() {
       subscriptionEndsAt: true,
       lastLoginAt: true,
       createdAt: true,
+      subscriptionPayments: {
+        orderBy: [{ paidDate: "desc" }, { createdAt: "desc" }],
+        select: {
+          id: true,
+          amount: true,
+          paymentMethod: true,
+          monthsAdded: true,
+          paidDate: true,
+          note: true,
+        },
+      },
       _count: {
         select: {
           products: true,
@@ -45,6 +56,7 @@ export default async function AdminUsersPage() {
     createdAt: u.createdAt.toISOString(),
     productCount: u._count.products,
     orderCount: u._count.orders,
+    payments: u.subscriptionPayments,
   }));
 
   return (

@@ -29,6 +29,7 @@ export default async function DashboardLayout({
           paidAmount: true,
           subscriptionEndsAt: true,
           billingNote: true,
+          lastLoginAt: true,
         },
       }),
       prisma.systemAnnouncement.findMany({
@@ -40,6 +41,14 @@ export default async function DashboardLayout({
         select: { id: true, targetUserId: true, message: true, type: true },
       }),
     ]);
+
+    const fiveMinsAgo = Date.now() - 5 * 60 * 1000;
+    if (!dbUser?.lastLoginAt || dbUser.lastLoginAt.getTime() < fiveMinsAgo) {
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { lastLoginAt: new Date() },
+      });
+    }
 
     const todayISO = getTodayYangonISO();
     const isExpired = Boolean(
