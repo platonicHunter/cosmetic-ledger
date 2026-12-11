@@ -388,7 +388,7 @@ export default function UserManagementClient({
           <button
             type="button"
             onClick={() => setCreateOpen(true)}
-            className="px-4 py-2.5 text-xs font-semibold bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white border border-rose-400/30 rounded-2xl shadow-lg shadow-rose-950/50 inline-flex items-center gap-1.5"
+            className="px-4 py-2.5 text-xs font-semibold bg-linear-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white border border-rose-400/30 rounded-2xl shadow-lg shadow-rose-950/50 inline-flex items-center gap-1.5"
           >
             <UserPlus className="w-4 h-4" />
             <span>New Shop User</span>
@@ -982,7 +982,7 @@ export default function UserManagementClient({
           <button
             type="submit"
             disabled={isPending}
-            className="w-full py-3 bg-gradient-to-r from-rose-600 to-pink-600 text-white font-semibold rounded-2xl"
+            className="w-full py-3 bg-linear-to-r from-rose-600 to-pink-600 text-white font-semibold rounded-2xl"
           >
             Create User Account
           </button>
@@ -1013,7 +1013,7 @@ export default function UserManagementClient({
           <button
             type="submit"
             disabled={isPending}
-            className="w-full py-3 bg-gradient-to-r from-rose-600 to-pink-600 text-white font-semibold rounded-2xl"
+            className="w-full py-3 bg-linear-to-r from-rose-600 to-pink-600 text-white font-semibold rounded-2xl"
           >
             Update Profile
           </button>

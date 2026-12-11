@@ -72,7 +72,7 @@ export default function AppShell({ user, children }: Props) {
       <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 bg-[#111420] border-r border-[#262C42] px-4 py-5 justify-between">
         <div className="space-y-6">
           <div className="flex items-center gap-3 px-2">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-rose-500 via-pink-600 to-indigo-700 text-white border border-rose-400/30 shadow-md shadow-rose-950/60 shrink-0">
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-linear-to-br from-rose-500 via-pink-600 to-indigo-700 text-white border border-rose-400/30 shadow-md shadow-rose-950/60 shrink-0">
               <Sparkles className="w-5 h-5" />
             </div>
             <div>
@@ -88,7 +88,7 @@ export default function AppShell({ user, children }: Props) {
           </div>
 
           <div className="flex items-center gap-3 rounded-2xl bg-[#171B2B] border border-[#2C334D] hover:border-[#3D476B] transition-colors p-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-rose-600 to-pink-700 text-white text-xs font-bold border border-rose-400/30 shrink-0">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-linear-to-br from-rose-600 to-pink-700 text-white text-xs font-bold border border-rose-400/30 shrink-0">
               {initials}
             </div>
             <div className="min-w-0 flex-1">
@@ -162,7 +162,7 @@ export default function AppShell({ user, children }: Props) {
       <div className="flex-1 md:pl-64 pb-24 md:pb-10 bg-[#0B0D14]">
         <header className="md:hidden sticky top-0 z-20 bg-[#111420]/95 backdrop-blur-xl border-b border-[#262C42] px-4 py-3 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-rose-500 to-indigo-700 text-white border border-rose-400/30">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-linear-to-br from-rose-500 to-indigo-700 text-white border border-rose-400/30">
               <Sparkles className="w-4 h-4" />
             </div>
             <div>
@@ -285,7 +285,7 @@ export default function AppShell({ user, children }: Props) {
       {/* Sign Out Confirmation Popup Box (Desktop & Mobile) */}
       {signOutOpen && (
         <div
-          className="fixed inset-0 z-[100] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in"
+          className="fixed inset-0 z-100 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in"
           onClick={() => !isSigningOut && setSignOutOpen(false)}
         >
           <div
@@ -331,7 +331,7 @@ export default function AppShell({ user, children }: Props) {
                 type="button"
                 disabled={isSigningOut}
                 onClick={handleConfirmSignOut}
-                className="py-2.5 px-4 rounded-2xl bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 disabled:opacity-60 text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 shadow-lg shadow-rose-950/50 transition-all"
+                className="py-2.5 px-4 rounded-2xl bg-linear-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 disabled:opacity-60 text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 shadow-lg shadow-rose-950/50 transition-all"
               >
                 {isSigningOut ? (
                   <Loader2 className="w-4 h-4 animate-spin" />

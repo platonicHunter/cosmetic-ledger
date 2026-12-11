@@ -58,7 +58,7 @@ export default function AnnouncementBanner({
     <div className="space-y-2.5 animate-fade-up">
       {/* 1. Automatic Billing Alarm */}
       {billingDue > 0 && (
-        <div className="rounded-2xl px-4 py-3.5 bg-gradient-to-r from-amber-500/20 via-orange-500/15 to-rose-500/20 border border-amber-500/50 text-amber-100 flex items-center justify-between gap-3">
+        <div className="rounded-2xl px-4 py-3.5 bg-linear-to-r from-amber-500/20 via-orange-500/15 to-rose-500/20 border border-amber-500/50 text-amber-100 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div className="p-2 rounded-xl bg-amber-500/25 text-amber-300 shrink-0">
               <BellRing className="w-4 h-4 animate-pulse" />
@@ -90,7 +90,7 @@ export default function AnnouncementBanner({
               isWarning
                 ? "bg-amber-500/15 border-amber-500/40 text-amber-200"
                 : isGreeting
-                ? "bg-gradient-to-r from-rose-500/20 via-pink-500/15 to-purple-500/15 border-rose-500/40 text-rose-100"
+                ? "bg-linear-to-r from-rose-500/20 via-pink-500/15 to-purple-500/15 border-rose-500/40 text-rose-100"
                 : "bg-sky-500/15 border-sky-500/40 text-sky-200"
             }`}
           >

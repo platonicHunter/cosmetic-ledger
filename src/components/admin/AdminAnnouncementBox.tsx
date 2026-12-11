@@ -191,7 +191,7 @@ export default function AdminAnnouncementBox({
         <button
           type="submit"
           disabled={isPending}
-          className="px-5 py-2.5 bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold rounded-2xl inline-flex items-center gap-2 transition-all"
+          className="px-5 py-2.5 bg-linear-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold rounded-2xl inline-flex items-center gap-2 transition-all"
         >
           {isPending ? (
             <Loader2 className="w-4 h-4 animate-spin" />
