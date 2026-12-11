@@ -68,6 +68,7 @@ model User {
   expenses         Expense[]
   cashbookEntries  CashbookEntry[]
   salesReturns     SalesReturn[]
+  announcements    SystemAnnouncement[]
 }
 
 model ProductCategory {
@@ -332,4 +333,18 @@ model CashbookEntry {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, date])
+}
+
+
+model SystemAnnouncement {
+  id           String   @id @default(cuid())
+  targetUserId String?  // null = ဆိုင်အားလုံး (Broadcast), userId = သီးသန့်ဆိုင်တစ်ဆိုင်တည်း
+  message      String
+  type         String   @default("INFO") // GREETING, INFO, WARNING
+  isActive     Boolean  @default(true)
+  updatedAt    DateTime @default(now()) @updatedAt
+
+  targetUser User? @relation(fields: [targetUserId], references: [id], onDelete: Cascade)
+
+  @@index([targetUserId, isActive])
 }

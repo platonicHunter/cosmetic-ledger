@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getTodayYangonISO } from "@/lib/date";
 import { formatMMK, PAYMENT_METHODS } from "@/lib/constants";
+import AdminAnnouncementBox from "@/components/admin/AdminAnnouncementBox";
 import {
   Sparkles,
   Plus,
@@ -27,12 +28,17 @@ export default async function DashboardHomePage() {
   // ADMIN OVERVIEW
   // =========================================================
   if (user.role === "ADMIN") {
-    const [managedUsers, categoryCount] = await Promise.all([
+    const [managedUsers, categoryCount, activeAnnouncements] = await Promise.all([
       prisma.user.findMany({
         where: { role: "USER" },
         orderBy: { createdAt: "desc" },
       }),
       prisma.productCategory.count({ where: { isActive: true } }),
+      prisma.systemAnnouncement.findMany({
+        where: { isActive: true },
+        orderBy: { updatedAt: "desc" },
+        include: { targetUser: { select: { name: true } } },
+      }),
     ]);
 
     const totalFee = managedUsers.reduce((s, u) => s + u.monthlyFee, 0);
@@ -100,6 +106,22 @@ export default async function DashboardHomePage() {
             </p>
           </div>
         </div>
+
+        {/* Shop-Specific & Broadcast Announcement Box */}
+        <AdminAnnouncementBox
+          shops={managedUsers.map((u) => ({
+            id: u.id,
+            name: u.name,
+            username: u.username,
+          }))}
+          activeAnnouncements={activeAnnouncements.map((a) => ({
+            id: a.id,
+            targetUserId: a.targetUserId,
+            targetShopName: a.targetUser?.name ?? "All Shops",
+            message: a.message,
+            type: a.type,
+          }))}
+        />
       </div>
     );
   }
@@ -133,7 +155,7 @@ export default async function DashboardHomePage() {
         orderDate: { startsWith: monthPrefix },
       },
       include: {
-        items: { select: { quantity: true, unitCost: true } },
+        items: { select: { quantity: true, returnedQty: true, unitCost: true } },
         _count: { select: { payments: { where: { deletedAt: null } } } },
       },
     }),
@@ -217,38 +239,56 @@ export default async function DashboardHomePage() {
     }),
   ]);
 
-  // Today metrics
+  // Today metrics (Net of Sales Returns)
   const todayOrders = monthOrders.filter((o) => o.orderDate === todayISO);
   const todaySales = todayOrders.reduce((s, o) => s + o.totalAmount, 0);
   const todayPaid = todayOrders.reduce((s, o) => s + o.paidAmount, 0);
   const todayUnpaid = todayOrders.reduce(
     (s, o) => s + Math.max(0, o.totalAmount - o.paidAmount),
-    0,
+    0
+  );
+  const todayNetProductRev = todayOrders.reduce(
+    (s, o) => s + Math.max(0, o.subtotal - o.discount),
+    0
   );
   const todayCost = todayOrders.reduce(
     (s, o) =>
-      s + o.items.reduce((isum, it) => isum + it.unitCost * it.quantity, 0),
-    0,
+      s +
+      o.items.reduce(
+        (isum, it) =>
+          isum + it.unitCost * Math.max(0, it.quantity - it.returnedQty),
+        0
+      ),
+    0
   );
-  const todayProfit = todaySales - todayCost;
+  const todayProfit = todayNetProductRev - todayCost;
 
-  // Monthly metrics
+  // Monthly metrics (Net of Sales Returns)
   const monthRevenue = monthOrders.reduce((s, o) => s + o.totalAmount, 0);
   const monthPaid = monthOrders.reduce((s, o) => s + o.paidAmount, 0);
   const monthUnpaid = monthOrders.reduce(
     (s, o) => s + Math.max(0, o.totalAmount - o.paidAmount),
-    0,
+    0
+  );
+  const monthNetProductRev = monthOrders.reduce(
+    (s, o) => s + Math.max(0, o.subtotal - o.discount),
+    0
   );
   const monthCost = monthOrders.reduce(
     (s, o) =>
-      s + o.items.reduce((isum, it) => isum + it.unitCost * it.quantity, 0),
-    0,
+      s +
+      o.items.reduce(
+        (isum, it) =>
+          isum + it.unitCost * Math.max(0, it.quantity - it.returnedQty),
+        0
+      ),
+    0
   );
-  const monthGrossProfit = monthRevenue - monthCost;
+  const monthGrossProfit = monthNetProductRev - monthCost;
   const monthExpenseTotal = monthExpenses._sum.amount ?? 0;
   const monthWriteOffLoss = monthWriteOffs.reduce(
     (s, adj) => s + Math.abs(adj.quantity) * adj.product.defaultCostPrice,
-    0,
+    0
   );
   const monthNetProfit =
     monthGrossProfit - monthExpenseTotal - monthWriteOffLoss;
@@ -258,14 +298,14 @@ export default async function DashboardHomePage() {
   for (const p of monthPayments) {
     channelMap.set(
       p.paymentMethod,
-      (channelMap.get(p.paymentMethod) ?? 0) + p.amount,
+      (channelMap.get(p.paymentMethod) ?? 0) + p.amount
     );
   }
   for (const o of monthOrders) {
     if (o._count.payments === 0 && o.paidAmount > 0 && o.paymentMethod) {
       channelMap.set(
         o.paymentMethod,
-        (channelMap.get(o.paymentMethod) ?? 0) + o.paidAmount,
+        (channelMap.get(o.paymentMethod) ?? 0) + o.paidAmount
       );
     }
   }
@@ -281,7 +321,7 @@ export default async function DashboardHomePage() {
       (o) =>
         activeCustomerIds.has(o.customerId) &&
         o._count.payments === 0 &&
-        o.paidAmount > 0,
+        o.paidAmount > 0
     )
     .reduce((s, o) => s + o.paidAmount, 0);
   const custLoggedPaid = allCustomerPayments
@@ -289,7 +329,7 @@ export default async function DashboardHomePage() {
     .reduce((s, p) => s + (p._sum.amount ?? 0), 0);
   const totalCustomerReceivable = Math.max(
     0,
-    custOpening + custOrdered - (custLegacyPaid + custLoggedPaid),
+    custOpening + custOrdered - (custLegacyPaid + custLoggedPaid)
   );
 
   // All-time Supplier Payable Due
@@ -305,13 +345,13 @@ export default async function DashboardHomePage() {
 
   // Low stock calculation
   const inMap = new Map(
-    stockInSums.map((s) => [s.productId, s._sum.quantity ?? 0]),
+    stockInSums.map((s) => [s.productId, s._sum.quantity ?? 0])
   );
   const adjMap = new Map(
-    adjustmentSums.map((a) => [a.productId, a._sum.quantity ?? 0]),
+    adjustmentSums.map((a) => [a.productId, a._sum.quantity ?? 0])
   );
   const soldMap = new Map(
-    soldSums.map((o) => [o.productId, o._sum.quantity ?? 0]),
+    soldSums.map((o) => [o.productId, o._sum.quantity ?? 0])
   );
 
   const lowStockProducts = products
