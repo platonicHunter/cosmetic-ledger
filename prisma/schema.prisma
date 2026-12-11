@@ -47,6 +47,9 @@ model User {
   passwordHash       String
   role               Role     @default(USER)
   isActive           Boolean  @default(true)
+  monthlyFee         Int      @default(0)
+  paidAmount         Int      @default(0)
+  billingNote        String?
   shopPhone          String?
   shopAddress        String?
   receiptFooter      String?
