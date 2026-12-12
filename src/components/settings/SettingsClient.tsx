@@ -458,7 +458,14 @@ export default function SettingsClient({
 
             <div className="flex justify-between text-[11px] text-slate-500">
               <span>Voucher #SAMPLE</span>
-              <span>10 Dec 2026</span>
+              <span suppressHydrationWarning>
+                {new Date().toLocaleDateString("en-GB", {
+                  day: "2-digit",
+                  month: "short",
+                  year: "numeric",
+                  timeZone: "Asia/Yangon",
+                })}
+              </span>
             </div>
 
             <div className="border-y border-dashed border-slate-300 py-2 space-y-1">
