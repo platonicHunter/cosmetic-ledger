@@ -52,7 +52,7 @@ function buildStyledSheet(
   const titleCell = ws.getCell("A1");
   titleCell.value = title;
   titleCell.font = {
-    name: "Myanmar Text",
+    name: "Pyidaungsu",
     size: 14,
     bold: true,
     color: { argb: "FFFFFFFF" },
@@ -69,7 +69,7 @@ function buildStyledSheet(
   const subCell = ws.getCell("A2");
   subCell.value = subtitle;
   subCell.font = {
-    name: "Myanmar Text",
+    name: "Pyidaungsu",
     size: 10,
     color: { argb: "FFE2E8F0" },
   };
@@ -93,7 +93,7 @@ function buildStyledSheet(
     const cell = headerRow.getCell(idx + 1);
     cell.value = col.header;
     cell.font = {
-      name: "Myanmar Text",
+      name: "Pyidaungsu",
       size: 11,
       bold: true,
       color: { argb: "FFFFFFFF" },
@@ -130,7 +130,7 @@ function buildStyledSheet(
       const val = data[col.key] ?? "";
       cell.value = val;
       cell.font = {
-        name: "Myanmar Text",
+        name: "Pyidaungsu",
         size: 11,
         color: { argb: "FF0F172A" },
       };
@@ -181,7 +181,7 @@ function buildStyledSheet(
       }
 
       cell.font = {
-        name: "Myanmar Text",
+        name: "Pyidaungsu",
         size: 11,
         bold: true,
         color: { argb: "FF0F172A" },
@@ -459,7 +459,7 @@ export async function exportAccountingExcelAction(input: {
     const due = Math.max(0, c.openingBalance + billed - totalPaid);
 
     return {
-      type: "Customer (ရရန်)",
+      type: "ဝယ်သူထံမှ ရရန်",
       name: c.name,
       due,
       opening: c.openingBalance,
@@ -481,7 +481,7 @@ export async function exportAccountingExcelAction(input: {
     const due = Math.max(0, sup.openingBalance + purchased - paid);
 
     return {
-      type: "Supplier (ပေးရန်)",
+      type: "ပစ္စည်းသွင်းသူသို့ ပေးရန်",
       name: sup.name,
       due,
       opening: sup.openingBalance,
@@ -493,7 +493,6 @@ export async function exportAccountingExcelAction(input: {
     };
   });
 
-  const partyLedgerRows = [...customerRows, ...supplierRows];
   const totalCustomerReceivable = customerRows
     .filter((r) => r.status === "Active")
     .reduce((s, r) => s + r.due, 0);
@@ -604,12 +603,12 @@ export async function exportAccountingExcelAction(input: {
     },
     {
       section: "BALANCES",
-      metric: "Customer Receivable Due (ရရန်ကျန်ငွေ)",
+      metric: "Customer Receivable (ဝယ်သူထံမှ ရရန်ကျန်ငွေ)",
       amount: totalCustomerReceivable,
     },
     {
       section: "BALANCES",
-      metric: "Supplier Payable Due (ပေးရန်ကျန်ငွေ)",
+      metric: "Supplier Payable (ပစ္စည်းသွင်းသူသို့ ပေးရန်ကျန်ငွေ)",
       amount: totalSupplierPayable,
     },
   ];
@@ -640,7 +639,7 @@ export async function exportAccountingExcelAction(input: {
           const isPositive = Number(data.amount) >= 0;
           row.eachCell((cell) => {
             cell.font = {
-              name: "Myanmar Text",
+              name: "Pyidaungsu",
               size: 12,
               bold: true,
               color: { argb: isPositive ? "FF065F46" : "FF9F1239" },
@@ -683,7 +682,7 @@ export async function exportAccountingExcelAction(input: {
         if (Number(data.due) > 0) {
           const dueCell = row.getCell(5);
           dueCell.font = {
-            name: "Myanmar Text",
+            name: "Pyidaungsu",
             size: 11,
             bold: true,
             color: { argb: "FFB45309" },
@@ -717,7 +716,7 @@ export async function exportAccountingExcelAction(input: {
           Number(data.stock) <= Number(data.minStock)
         ) {
           row.getCell(2).font = {
-            name: "Myanmar Text",
+            name: "Pyidaungsu",
             size: 11,
             bold: true,
             color: { argb: "FFBE123C" },
@@ -747,35 +746,243 @@ export async function exportAccountingExcelAction(input: {
     { sumKeys: ["totalValue"] },
   );
 
-  buildStyledSheet(
-    wb,
-    "Customers & Suppliers",
-    `${user.name} — Receivable & Payable Balances`,
-    `As of ${todayISO}`,
-    [
-      { header: "Name", key: "name", width: 20, wrap: true },
-      { header: "Remaining Due", key: "due", width: 16, numFmt: "#,##0" },
-      { header: "Type", key: "type", width: 17 },
-      { header: "Total Billed", key: "billed", width: 16, numFmt: "#,##0" },
-      { header: "Total Paid", key: "paid", width: 16, numFmt: "#,##0" },
-      { header: "Opening Bal", key: "opening", width: 15, numFmt: "#,##0" },
-      { header: "Phone", key: "phone", width: 14 },
-      { header: "Status", key: "status", width: 10, align: "center" },
-    ],
-    partyLedgerRows,
-    {
-      sumKeys: ["due", "billed", "paid"],
-      highlightRow: (data, row) => {
-        if (Number(data.due) > 0) {
-          row.getCell(2).font = {
-            name: "Myanmar Text",
-            size: 11,
-            bold: true,
-            color: { argb: "FFB45309" },
-          };
-        }
-      },
+  // Separate Receivables & Payables Tables on "Customers & Suppliers" Sheet
+  const partyWs = wb.addWorksheet("Customers & Suppliers", {
+    views: [{ state: "frozen", ySplit: 2 }],
+    pageSetup: {
+      fitToPage: true,
+      fitToWidth: 1,
+      fitToHeight: 0,
+      orientation: "portrait",
     },
+  });
+
+  const partyCols: ColumnDef[] = [
+    { header: "Name", key: "name", width: 20, wrap: true },
+    { header: "Remaining Due", key: "due", width: 16, numFmt: "#,##0" },
+    { header: "Type", key: "type", width: 24 },
+    { header: "Total Billed", key: "billed", width: 16, numFmt: "#,##0" },
+    { header: "Total Paid", key: "paid", width: 16, numFmt: "#,##0" },
+    { header: "Opening Bal", key: "opening", width: 15, numFmt: "#,##0" },
+    { header: "Phone", key: "phone", width: 14 },
+    { header: "Status", key: "status", width: 10, align: "center" },
+  ];
+
+  partyCols.forEach((col, idx) => {
+    partyWs.getColumn(idx + 1).width = col.width;
+  });
+
+  partyWs.mergeCells("A1:H1");
+  const partyTitle = partyWs.getCell("A1");
+  partyTitle.value = `${user.name} — ဝယ်သူထံမှ ရရန် နှင့် ပစ္စည်းသွင်းသူသို့ ပေးရန် စာရင်း`;
+  partyTitle.font = {
+    name: "Pyidaungsu",
+    size: 14,
+    bold: true,
+    color: { argb: "FFFFFFFF" },
+  };
+  partyTitle.fill = {
+    type: "pattern",
+    pattern: "solid",
+    fgColor: { argb: "FF881337" },
+  };
+  partyTitle.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
+  partyWs.getRow(1).height = 32;
+
+  partyWs.mergeCells("A2:H2");
+  const partySub = partyWs.getCell("A2");
+  partySub.value = `As of ${todayISO}  •  Receivables (ရရန်) နှင့် Payables (ပေးရန်) သီးသန့်စီ ခွဲခြားဖော်ပြချက်`;
+  partySub.font = {
+    name: "Pyidaungsu",
+    size: 10,
+    color: { argb: "FFE2E8F0" },
+  };
+  partySub.fill = {
+    type: "pattern",
+    pattern: "solid",
+    fgColor: { argb: "FF1E293B" },
+  };
+  partySub.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
+  partyWs.getRow(2).height = 24;
+
+  partyWs.getRow(3).height = 10;
+
+  let curRow = 4;
+  const appendPartySection = (
+    sectionBanner: string,
+    bannerBg: string,
+    totalLabel: string,
+    sectionRows: Record<string, string | number>[],
+  ) => {
+    partyWs.mergeCells(`A${curRow}:H${curRow}`);
+    const bannerCell = partyWs.getCell(`A${curRow}`);
+    bannerCell.value = sectionBanner;
+    bannerCell.font = {
+      name: "Pyidaungsu",
+      size: 11,
+      bold: true,
+      color: { argb: "FFFFFFFF" },
+    };
+    bannerCell.fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: bannerBg },
+    };
+    bannerCell.alignment = {
+      vertical: "middle",
+      horizontal: "left",
+      indent: 1,
+    };
+    partyWs.getRow(curRow).height = 26;
+    curRow++;
+
+    const headerRow = partyWs.getRow(curRow);
+    headerRow.height = 28;
+    partyCols.forEach((col, idx) => {
+      const cell = headerRow.getCell(idx + 1);
+      cell.value = col.header;
+      cell.font = {
+        name: "Pyidaungsu",
+        size: 11,
+        bold: true,
+        color: { argb: "FFFFFFFF" },
+      };
+      cell.fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: "FF0F172A" },
+      };
+      cell.alignment = {
+        vertical: "middle",
+        horizontal: col.align ?? (col.numFmt ? "right" : "left"),
+      };
+      cell.border = {
+        top: { style: "thin", color: { argb: "FF334155" } },
+        bottom: { style: "medium", color: { argb: "FFE11D48" } },
+        left: { style: "thin", color: { argb: "FF334155" } },
+        right: { style: "thin", color: { argb: "FF334155" } },
+      };
+    });
+    curRow++;
+
+    if (sectionRows.length === 0) {
+      partyWs.mergeCells(`A${curRow}:H${curRow}`);
+      const emptyCell = partyWs.getCell(`A${curRow}`);
+      emptyCell.value = "စာရင်းမရှိသေးပါ";
+      emptyCell.font = {
+        name: "Pyidaungsu",
+        size: 10,
+        italic: true,
+        color: { argb: "FF64748B" },
+      };
+      emptyCell.alignment = { vertical: "middle", horizontal: "center" };
+      partyWs.getRow(curRow).height = 24;
+      curRow++;
+      return;
+    }
+
+    const startIdx = curRow;
+    sectionRows.forEach((data, rIdx) => {
+      const row = partyWs.getRow(curRow);
+      row.height = 26;
+      const isEven = rIdx % 2 === 1;
+
+      partyCols.forEach((col, cIdx) => {
+        const cell = row.getCell(cIdx + 1);
+        const val = data[col.key] ?? "";
+        cell.value = val;
+        cell.font = {
+          name: "Pyidaungsu",
+          size: 11,
+          bold: col.key === "due" && Number(val) > 0,
+          color: {
+            argb:
+              col.key === "due" && Number(val) > 0 ? "FFB45309" : "FF0F172A",
+          },
+        };
+        if (col.numFmt && typeof val === "number") {
+          cell.numFmt = col.numFmt;
+        }
+        cell.alignment = {
+          vertical: "middle",
+          horizontal: col.align ?? (col.numFmt ? "right" : "left"),
+          wrapText: Boolean(col.wrap),
+        };
+        cell.fill = {
+          type: "pattern",
+          pattern: "solid",
+          fgColor: { argb: isEven ? "FFF8FAFC" : "FFFFFFFF" },
+        };
+        cell.border = {
+          top: { style: "thin", color: { argb: "FFE2E8F0" } },
+          bottom: { style: "thin", color: { argb: "FFE2E8F0" } },
+          left: { style: "thin", color: { argb: "FFE2E8F0" } },
+          right: { style: "thin", color: { argb: "FFE2E8F0" } },
+        };
+      });
+      curRow++;
+    });
+
+    const endIdx = curRow - 1;
+    const totalRow = partyWs.getRow(curRow);
+    totalRow.height = 28;
+    const sumKeys = ["due", "billed", "paid"];
+
+    partyCols.forEach((col, cIdx) => {
+      const cell = totalRow.getCell(cIdx + 1);
+      const colLetter = partyWs.getColumn(cIdx + 1).letter;
+
+      if (cIdx === 0) {
+        cell.value = totalLabel;
+      } else if (sumKeys.includes(col.key)) {
+        cell.value = {
+          formula: `SUM(${colLetter}${startIdx}:${colLetter}${endIdx})`,
+        };
+        cell.numFmt = "#,##0";
+      } else {
+        cell.value = "";
+      }
+
+      cell.font = {
+        name: "Pyidaungsu",
+        size: 11,
+        bold: true,
+        color: { argb: "FF0F172A" },
+      };
+      cell.fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: "FFF1F5F9" },
+      };
+      cell.alignment = {
+        vertical: "middle",
+        horizontal: col.align ?? (col.numFmt ? "right" : "left"),
+      };
+      cell.border = {
+        top: { style: "medium", color: { argb: "FF64748B" } },
+        bottom: { style: "double", color: { argb: "FF0F172A" } },
+        left: { style: "thin", color: { argb: "FFCBD5E1" } },
+        right: { style: "thin", color: { argb: "FFCBD5E1" } },
+      };
+    });
+    curRow++;
+  };
+
+  appendPartySection(
+    "၁။ ဝယ်သူများထံမှ ရရန်စာရင်း (Customer Receivables)",
+    "FF065F46",
+    "TOTAL (ရရန်စုစုပေါင်း)",
+    customerRows,
+  );
+
+  partyWs.getRow(curRow).height = 14;
+  curRow++;
+
+  appendPartySection(
+    "၂။ ပစ္စည်းသွင်းသူများသို့ ပေးရန်စာရင်း (Supplier Payables)",
+    "FF9F1239",
+    "TOTAL (ပေးရန်စုစုပေါင်း)",
+    supplierRows,
   );
 
   buildStyledSheet(
