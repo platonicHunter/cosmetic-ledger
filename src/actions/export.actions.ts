@@ -233,6 +233,7 @@ export async function exportAccountingExcelAction(input: {
     supplierPayments,
     expenses,
     cashbookEntries,
+    dailyClosings,
   ] = await Promise.all([
     prisma.order.findMany({
       where: {
@@ -316,6 +317,13 @@ export async function exportAccountingExcelAction(input: {
       },
       orderBy: [{ date: "asc" }, { createdAt: "asc" }],
     }),
+    prisma.dailyClosing.findMany({
+      where: {
+        userId: user.id,
+        ...(isMonth ? { date: { startsWith: targetMonth } } : {}),
+      },
+      orderBy: { date: "asc" },
+    }),
   ]);
 
   const periodStockIns = isMonth
@@ -346,7 +354,7 @@ export async function exportAccountingExcelAction(input: {
     allOrderItems.map((o) => [o.productId, o._sum.quantity ?? 0]),
   );
 
-  // 1. Inventory Rows
+  // 1. Inventory Rows (including Wholesale Price & Min Wholesale Qty)
   const inventoryRows = products.map((p) => {
     const currentStock =
       (inQtyMap.get(p.id) ?? 0) +
@@ -358,6 +366,8 @@ export async function exportAccountingExcelAction(input: {
       stock: currentStock,
       unit: p.unit || "pcs",
       sellPrice: p.defaultSellPrice,
+      wholesalePrice: p.wholesalePrice ?? "",
+      wholesaleMinQty: p.wholesaleMinQty ?? "",
       costPrice: p.defaultCostPrice,
       valuation,
       category: p.category?.name ?? "Uncategorized",
@@ -548,6 +558,20 @@ export async function exportAccountingExcelAction(input: {
     })),
   ].sort((a, b) => a.date.localeCompare(b.date));
 
+  // 6. Daily Closings Rows
+  const dailyClosingRows = dailyClosings.map((dc) => ({
+    date: dc.date,
+    openingCash: dc.openingCash,
+    cashSalesIn: dc.cashSalesIn,
+    cashOtherIn: dc.cashOtherIn,
+    cashExpensesOut: dc.cashExpensesOut,
+    cashOtherOut: dc.cashOtherOut,
+    expectedCash: dc.expectedCash,
+    actualCash: dc.actualCash,
+    difference: dc.difference,
+    note: dc.note ?? "",
+  }));
+
   // Summary Totals
   const totalPeriodExpenses = expenses.reduce((s, e) => s + e.amount, 0);
   const totalWriteOffLoss = periodAdjustments
@@ -701,7 +725,19 @@ export async function exportAccountingExcelAction(input: {
       { header: "Product Name", key: "name", width: 24, wrap: true },
       { header: "Stock", key: "stock", width: 10, numFmt: "#,##0" },
       { header: "Unit", key: "unit", width: 9, align: "center" },
-      { header: "Sell Price", key: "sellPrice", width: 14, numFmt: "#,##0" },
+      { header: "Retail Price", key: "sellPrice", width: 14, numFmt: "#,##0" },
+      {
+        header: "Wholesale Price",
+        key: "wholesalePrice",
+        width: 15,
+        numFmt: "#,##0",
+      },
+      {
+        header: "Min WS Qty",
+        key: "wholesaleMinQty",
+        width: 12,
+        numFmt: "#,##0",
+      },
       { header: "Avg Cost", key: "costPrice", width: 14, numFmt: "#,##0" },
       { header: "Stock Value", key: "valuation", width: 16, numFmt: "#,##0" },
       { header: "Category", key: "category", width: 16, wrap: true },
@@ -1001,6 +1037,76 @@ export async function exportAccountingExcelAction(input: {
     ],
     expenseAndCashRows,
     { sumKeys: ["amount"] },
+  );
+
+  buildStyledSheet(
+    wb,
+    "Daily Closings",
+    `${user.name} — Daily Cash Closing & Reconciliation`,
+    `${periodLabel}  •  ${dailyClosingRows.length} Closed Days`,
+    [
+      { header: "Date", key: "date", width: 12 },
+      {
+        header: "Opening Cash",
+        key: "openingCash",
+        width: 15,
+        numFmt: "#,##0",
+      },
+      {
+        header: "Cash Sales In",
+        key: "cashSalesIn",
+        width: 15,
+        numFmt: "#,##0",
+      },
+      {
+        header: "Other Cash In",
+        key: "cashOtherIn",
+        width: 15,
+        numFmt: "#,##0",
+      },
+      {
+        header: "Cash Expenses",
+        key: "cashExpensesOut",
+        width: 15,
+        numFmt: "#,##0",
+      },
+      {
+        header: "Other Cash Out",
+        key: "cashOtherOut",
+        width: 15,
+        numFmt: "#,##0",
+      },
+      {
+        header: "Expected Cash",
+        key: "expectedCash",
+        width: 16,
+        numFmt: "#,##0",
+      },
+      { header: "Actual Cash", key: "actualCash", width: 16, numFmt: "#,##0" },
+      { header: "Difference", key: "difference", width: 15, numFmt: "#,##0" },
+      { header: "Note", key: "note", width: 22, wrap: true },
+    ],
+    dailyClosingRows,
+    {
+      sumKeys: [
+        "cashSalesIn",
+        "cashOtherIn",
+        "cashExpensesOut",
+        "cashOtherOut",
+        "difference",
+      ],
+      highlightRow: (data, row) => {
+        const diff = Number(data.difference);
+        if (diff !== 0) {
+          row.getCell(9).font = {
+            name: "Pyidaungsu",
+            size: 11,
+            bold: true,
+            color: { argb: diff < 0 ? "FFBE123C" : "FF0369A1" },
+          };
+        }
+      },
+    },
   );
 
   const rawBuffer = await wb.xlsx.writeBuffer();

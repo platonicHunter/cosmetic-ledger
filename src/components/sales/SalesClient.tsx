@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { createSaleAction, deleteSaleAction } from "@/actions/order.actions";
+import { createSaleAction } from "@/actions/order.actions";
 import { useLanguage } from "@/lib/i18n";
 import BottomDrawer from "@/components/shared/BottomDrawer";
 import DatePicker from "@/components/shared/DatePicker";
@@ -13,6 +13,7 @@ import ReceiptVoucherModal, {
   type ShopReceiptInfo,
 } from "@/components/sales/ReceiptVoucherModal";
 import SalesReturnModal from "@/components/sales/SalesReturnModal";
+import VoidSaleDrawer from "@/components/sales/VoidSaleDrawer";
 import { SubmitButton } from "@/components/ui/SubmitButton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -115,9 +116,10 @@ export default function SalesClient({
   >("ALL");
   const [isPending, startTransition] = useTransition();
 
-  // Receipt Voucher Modal & Sales Return Modal
+  // Receipt Voucher Modal, Sales Return Modal & Void Audit Drawer
   const [voucherOrder, setVoucherOrder] = useState<SaleOrderRow | null>(null);
   const [returnOrder, setReturnOrder] = useState<SaleOrderRow | null>(null);
+  const [voidTarget, setVoidTarget] = useState<SaleOrderRow | null>(null);
 
   // New Sale Drawer
   const [posOpen, setPosOpen] = useState(false);
@@ -619,7 +621,8 @@ export default function SalesClient({
                           className="text-[10px] bg-sky-500/15 text-sky-300 border-sky-500/35"
                         >
                           <Truck className="w-3 h-3 mr-1" />
-                          {isMy ? "ပို့ခ" : "Deli"}: {formatMMK(order.deliveryFee)}
+                          {isMy ? "ပို့ခ" : "Deli"}:{" "}
+                          {formatMMK(order.deliveryFee)}
                         </Badge>
                       )}
                       {hasReturnedItems && (
@@ -679,8 +682,8 @@ export default function SalesClient({
                         className="px-3 py-2 text-xs font-semibold rounded-xl bg-[#0F121D] hover:bg-[#232940] text-rose-300 border border-[#2C334D] hover:border-rose-500/45 inline-flex items-center gap-1.5 transition-colors"
                         title={
                           isMy
-                            ? "ဘောင်ချာကြည့်ရန် / ပုံသိမ်းရန်"
-                            : "View, Save Image or Print Voucher"
+                            ? "ဘောင်ချာကြည့်ရန် / Share လုပ်ရန်"
+                            : "View, Share, Save Image or Print Voucher"
                         }
                       >
                         <Receipt className="w-3.5 h-3.5" />
@@ -691,25 +694,9 @@ export default function SalesClient({
                         type="button"
                         size="icon"
                         variant="ghost"
-                        disabled={isPending}
-                        onClick={() => {
-                          const msg = isMy
-                            ? "ဤအရောင်းစာရင်းကို ပယ်ဖျက်ပြီး Stock ပြန်ပေါင်းထည့်မည်လား?"
-                            : "Void this sale and restore product stock?";
-                          if (!confirm(msg)) return;
-                          startTransition(async () => {
-                            const res = await deleteSaleAction(order.id);
-                            if (res?.error) toast.error(res.error);
-                            else
-                              toast.success(
-                                isMy
-                                  ? "အရောင်းစာရင်း ပယ်ဖျက်ပြီးပါပြီ"
-                                  : "Sale voided",
-                              );
-                          });
-                        }}
+                        onClick={() => setVoidTarget(order)}
                         className="h-9 w-9 rounded-xl text-slate-300 hover:text-rose-400 hover:bg-rose-500/15"
-                        title={isMy ? "ဖျက်မည်" : "Delete Sale"}
+                        title={isMy ? "ဘောင်ချာပယ်ဖျက်မည်" : "Void Sale"}
                       >
                         <Trash2 className="w-4 h-4" />
                       </Button>
@@ -1099,7 +1086,9 @@ export default function SalesClient({
                     min={1}
                     max={cartGrandTotal}
                     placeholder={
-                      isMy ? "ယခုပေးချေငွေ ထည့်ပါ..." : "Enter partial amount..."
+                      isMy
+                        ? "ယခုပေးချေငွေ ထည့်ပါ..."
+                        : "Enter partial amount..."
                     }
                     value={partialPaidInput}
                     onChange={(e) => setPartialPaidInput(e.target.value)}
@@ -1124,7 +1113,9 @@ export default function SalesClient({
             {/* Live Profit & Due Summary Box */}
             <div className="rounded-2xl bg-[#0E111B] border border-[#2B324B] p-4 space-y-2 text-xs">
               <div className="flex justify-between text-slate-400">
-                <span>{isMy ? "ပစ္စည်းတန်ဖိုး စုစုပေါင်း" : "Product Subtotal"}</span>
+                <span>
+                  {isMy ? "ပစ္စည်းတန်ဖိုး စုစုပေါင်း" : "Product Subtotal"}
+                </span>
                 <span className="font-mono text-slate-200">
                   {formatMMK(cartSubtotal)}
                 </span>
@@ -1154,7 +1145,9 @@ export default function SalesClient({
               {computedDue > 0 && (
                 <div className="flex justify-between text-amber-300 font-semibold">
                   <span>
-                    {isMy ? "အကြွေးစာရင်းသို့ ပေါင်းမည့်ငွေ" : "Added to Customer Due"}
+                    {isMy
+                      ? "အကြွေးစာရင်းသို့ ပေါင်းမည့်ငွေ"
+                      : "Added to Customer Due"}
                   </span>
                   <span className="font-mono">{formatMMK(computedDue)}</span>
                 </div>
@@ -1188,6 +1181,9 @@ export default function SalesClient({
           </form>
         )}
       </BottomDrawer>
+
+      {/* Void Sale Audit Drawer */}
+      <VoidSaleDrawer order={voidTarget} onClose={() => setVoidTarget(null)} />
 
       {/* Partial Sales Return Modal */}
       <SalesReturnModal

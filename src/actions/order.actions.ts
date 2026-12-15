@@ -394,7 +394,10 @@ const createSalesReturnSchema = z.object({
   orderId: z.string().min(1),
   returnDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date"),
   refundMethod: z.enum(["CASH", "KPAY", "WAVEPAY", "AYAPAY"]).default("CASH"),
-  note: z.string().trim().optional(),
+  note: z
+    .string()
+    .trim()
+    .min(2, "ပစ္စည်းပြန်သွင်းရသည့် အကြောင်းအရင်း ထည့်သွင်းပါ"),
   items: z
     .array(salesReturnItemSchema)
     .min(1, "Select at least one item to return"),

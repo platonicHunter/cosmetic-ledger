@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { createSalesReturnAction } from "@/actions/order.actions";
+import { useLanguage } from "@/lib/i18n";
 import BottomDrawer from "@/components/shared/BottomDrawer";
 import DatePicker from "@/components/shared/DatePicker";
 import PaymentMethodPicker from "@/components/shared/PaymentMethodPicker";
@@ -10,6 +11,25 @@ import { SubmitButton } from "@/components/ui/SubmitButton";
 import { formatMMK, type PaymentMethodValue } from "@/lib/constants";
 import type { SaleOrderRow } from "@/components/sales/SalesClient";
 import { RotateCcw } from "lucide-react";
+
+const RETURN_REASON_PRESETS = [
+  {
+    my: "အရောင် / ပစ္စည်း ပြန်လဲလှယ်ခြင်း",
+    en: "Shade / item exchange",
+  },
+  {
+    my: "ပစ္စည်းအနာအဆာ / ပျက်စီးပါလာခြင်း",
+    en: "Damaged / defective item",
+  },
+  {
+    my: "ဝယ်သူ အော်ဒါပြန်ပို့ခြင်း",
+    en: "Customer return",
+  },
+  {
+    my: "ပစ္စည်းမှားထည့်မိခြင်း",
+    en: "Wrong item packed",
+  },
+];
 
 export default function SalesReturnModal({
   order,
@@ -20,11 +40,25 @@ export default function SalesReturnModal({
   todayISO: string;
   onClose: () => void;
 }) {
+  const { lang } = useLanguage();
+  const isMy = lang === "my";
+
+  const [prevOrderId, setPrevOrderId] = useState<string | null>(null);
   const [returnDate, setReturnDate] = useState(todayISO);
   const [refundMethod, setRefundMethod] = useState<PaymentMethodValue>("CASH");
   const [note, setNote] = useState("");
   const [qtyMap, setQtyMap] = useState<Record<string, number>>({});
   const [isPending, startTransition] = useTransition();
+
+  // Order ပြောင်းတိုင်း Return qty နှင့် Note ကို အလိုအလျောက် reset လုပ်ရန်
+  const currentOrderId = order?.id ?? null;
+  if (currentOrderId !== prevOrderId) {
+    setPrevOrderId(currentOrderId);
+    setReturnDate(todayISO);
+    setRefundMethod("CASH");
+    setNote("");
+    setQtyMap({});
+  }
 
   if (!order) return null;
 
@@ -44,12 +78,28 @@ export default function SalesReturnModal({
   const unpaidBefore = Math.max(0, order.totalAmount - order.paidAmount);
   const creditReduced = Math.min(unpaidBefore, returnTotal);
   const cashRefund = Math.max(0, returnTotal - creditReduced);
+  const cleanNote = note.trim();
+  const isFormValid = returnTotal > 0 && cleanNote.length >= 2;
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!order || isPending) return;
+
     if (selectedLines.length === 0) {
-      toast.error("ပြန်အမ်းမည့် ပစ္စည်းအရေအတွက် ရွေးချယ်ပါ");
+      toast.error(
+        isMy
+          ? "ပြန်အမ်းမည့် ပစ္စည်းအရေအတွက် ရွေးချယ်ပါ"
+          : "Select at least one item to return",
+      );
+      return;
+    }
+
+    if (cleanNote.length < 2) {
+      toast.error(
+        isMy
+          ? "ပစ္စည်းပြန်သွင်းရသည့် အကြောင်းအရင်း (Note) ထည့်သွင်းပါ"
+          : "Please enter a return reason / note",
+      );
       return;
     }
 
@@ -58,7 +108,7 @@ export default function SalesReturnModal({
         orderId: order.id,
         returnDate,
         refundMethod,
-        note,
+        note: cleanNote,
         items: selectedLines.map((l) => ({
           orderItemId: l.item.id,
           quantity: l.quantity,
@@ -68,7 +118,11 @@ export default function SalesReturnModal({
       if (res?.error) {
         toast.error(res.error);
       } else {
-        toast.success("Sales return recorded & stock restored");
+        toast.success(
+          isMy
+            ? "ပစ္စည်းပြန်သွင်းမှု သိမ်းပြီး Stock ပြန်ပေါင်းပေးပြီးပါပြီ"
+            : "Sales return recorded & stock restored",
+        );
         setQtyMap({});
         setNote("");
         onClose();
@@ -79,19 +133,27 @@ export default function SalesReturnModal({
   return (
     <BottomDrawer
       open={Boolean(order)}
-      onClose={onClose}
+      onClose={() => !isPending && onClose()}
       title={`Sales Return — #${order.id.slice(-6).toUpperCase()}`}
-      subtitle={`Customer: ${order.customerName} • Restores stock & adjusts balance`}
+      subtitle={
+        isMy
+          ? `ဝယ်သူ: ${order.customerName} • Stock ပြန်ပေါင်းပြီး လက်ကျန်စာရင်းညှိပေးပါမည်`
+          : `Customer: ${order.customerName} • Restores stock & adjusts balance`
+      }
     >
       {returnableItems.length === 0 ? (
         <p className="text-sm text-slate-400 py-4 text-center">
-          ဤဘောက်ချာမှ ပစ္စည်းအားလုံး ပြန်အမ်းပြီးဖြစ်ပါသည်။
+          {isMy
+            ? "ဤဘောင်ချာမှ ပစ္စည်းအားလုံး ပြန်အမ်းပြီးဖြစ်ပါသည်။"
+            : "All items from this voucher have already been returned."}
         </p>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2.5">
             <label className="block text-xs font-semibold text-slate-300">
-              Select Items &amp; Return Quantity
+              {isMy
+                ? "ပြန်သွင်းမည့် ပစ္စည်းနှင့် အရေအတွက် ရွေးပါ"
+                : "Select Items & Return Quantity"}
             </label>
 
             {returnableItems.map((it) => {
@@ -147,24 +209,59 @@ export default function SalesReturnModal({
             })}
           </div>
 
+          {/* Quick Reason Presets */}
+          <div className="space-y-1.5">
+            <label className="block text-xs font-semibold text-slate-300">
+              {isMy
+                ? "ပြန်သွင်းရသည့် အကြောင်းအရင်း (မဖြစ်မနေထည့်ရန်) *"
+                : "Reason / Note (Required) *"}
+            </label>
+            <div className="flex flex-wrap gap-1.5">
+              {RETURN_REASON_PRESETS.map((preset) => {
+                const text = isMy ? preset.my : preset.en;
+                const active = cleanNote === text;
+                return (
+                  <button
+                    key={preset.en}
+                    type="button"
+                    onClick={() => setNote(text)}
+                    className={`px-2.5 py-1 rounded-xl text-[11px] font-medium border transition-colors ${
+                      active
+                        ? "bg-amber-500/20 text-amber-200 border-amber-500/50"
+                        : "bg-[#0E111B] hover:bg-[#232940] text-slate-300 border-[#2B324B]"
+                    }`}
+                  >
+                    {text}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Return Date
+                {isMy ? "ပြန်သွင်းရက်စွဲ" : "Return Date"}
               </label>
               <DatePicker value={returnDate} onChange={setReturnDate} />
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Reason / Note
+                {isMy ? "အကြောင်းအရင်း / မှတ်ချက် *" : "Reason / Note *"}
               </label>
               <input
                 type="text"
-                placeholder="e.g. Shade exchange / return"
+                required
+                minLength={2}
+                placeholder={
+                  isMy
+                    ? "ဥပမာ - အရောင်မှား၍ ပြန်လဲ..."
+                    : "e.g. Shade exchange / return"
+                }
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                className="w-full px-3.5 py-2 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100 h-10"
+                className="w-full px-3.5 py-2 bg-[#0E111B] border border-[#2B324B] focus:border-amber-500 focus:outline-none rounded-2xl text-sm text-slate-100 h-10"
               />
             </div>
           </div>
@@ -172,7 +269,9 @@ export default function SalesReturnModal({
           {cashRefund > 0 && (
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Cash Refund Via (ငွေပြန်အမ်းမည့်အကောင့်)
+                {isMy
+                  ? "ငွေပြန်အမ်းမည့် အကောင့်"
+                  : "Cash Refund Via (ငွေပြန်အမ်းမည့်အကောင့်)"}
               </label>
               <PaymentMethodPicker
                 value={refundMethod}
@@ -183,7 +282,9 @@ export default function SalesReturnModal({
 
           <div className="rounded-2xl bg-[#0E111B] border border-[#2B324B] p-4 space-y-2 text-xs">
             <div className="flex justify-between text-slate-300 font-semibold">
-              <span>Total Return Value</span>
+              <span>
+                {isMy ? "ပြန်သွင်းတန်ဖိုး စုစုပေါင်း" : "Total Return Value"}
+              </span>
               <span className="font-mono text-white">
                 {formatMMK(returnTotal)}
               </span>
@@ -205,11 +306,21 @@ export default function SalesReturnModal({
           <SubmitButton
             variant="amber"
             loading={isPending}
-            disabled={returnTotal <= 0}
-            loadingText="ပြန်အမ်းစာရင်း သွင်းနေပါသည်..."
+            disabled={!isFormValid}
+            loadingText={
+              isMy ? "ပြန်အမ်းစာရင်း သွင်းနေပါသည်..." : "Recording return..."
+            }
           >
             <RotateCcw className="w-4 h-4" />
-            <span>Confirm Return &amp; Restore Stock</span>
+            <span>
+              {cleanNote.length < 2 && returnTotal > 0
+                ? isMy
+                  ? "မှတ်ချက် (Note) အရင်ထည့်ပါ"
+                  : "Enter Reason / Note to Confirm"
+                : isMy
+                  ? "ပြန်အမ်းစာရင်း အတည်ပြုမည်"
+                  : "Confirm Return & Restore Stock"}
+            </span>
           </SubmitButton>
         </form>
       )}

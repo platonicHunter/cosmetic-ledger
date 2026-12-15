@@ -98,6 +98,7 @@ export default async function ProductsPage() {
       defaultCostPrice: p.defaultCostPrice,
       defaultSellPrice: p.defaultSellPrice,
       wholesalePrice: p.wholesalePrice,
+      wholesaleMinQty: p.wholesaleMinQty,
       expiryDate: p.expiryDate,
       minStock: p.minStock,
       isArchived: p.isArchived,

@@ -60,6 +60,7 @@ export type ProductRow = {
   defaultCostPrice: number;
   defaultSellPrice: number;
   wholesalePrice: number | null;
+  wholesaleMinQty: number | null;
   expiryDate: string | null;
   minStock: number;
   isArchived: boolean;
@@ -220,6 +221,11 @@ export default function ProductsClient({
   >("ACTIVE");
   const [isPending, startTransition] = useTransition();
 
+  // Unified Camera Scanner Mode ("SEARCH" | "PRODUCT_FORM" | "STOCK_IN" | null)
+  const [scannerMode, setScannerMode] = useState<
+    "SEARCH" | "PRODUCT_FORM" | "STOCK_IN" | null
+  >(null);
+
   // Shop Categories local list
   const [categoryList, setCategoryList] =
     useState<CategoryOption[]>(categories);
@@ -233,11 +239,11 @@ export default function ProductsClient({
   const [pName, setPName] = useState("");
   const [pCategoryId, setPCategoryId] = useState("");
   const [pBarcode, setPBarcode] = useState("");
-  const [barcodeScannerOpen, setBarcodeScannerOpen] = useState(false);
   const [pUnit, setPUnit] = useState("pcs");
   const [pCost, setPCost] = useState("");
   const [pSell, setPSell] = useState("");
   const [pWholesale, setPWholesale] = useState("");
+  const [pWholesaleMinQty, setPWholesaleMinQty] = useState("");
   const [pExpiryDate, setPExpiryDate] = useState("");
   const [pMinStock, setPMinStock] = useState("2");
   const [pOpeningStock, setPOpeningStock] = useState("0");
@@ -323,16 +329,78 @@ export default function ProductsClient({
     sublabel: s.phone || undefined,
   }));
 
+  function handleCameraDetected(rawCode: string) {
+    const clean = rawCode.trim();
+    if (!clean) return;
+
+    if (scannerMode === "PRODUCT_FORM") {
+      setPBarcode(clean);
+      setScannerMode(null);
+      toast.success(
+        isMy ? `Barcode ဖတ်ပြီးပါပြီ: ${clean}` : `Scanned: ${clean}`,
+      );
+      return;
+    }
+
+    if (scannerMode === "SEARCH") {
+      setSearch(clean);
+      setScannerMode(null);
+      const matched = products.find(
+        (p) =>
+          p.barcode && p.barcode.trim().toLowerCase() === clean.toLowerCase(),
+      );
+      if (matched) {
+        if (matched.isArchived) setStockFilter("ARCHIVED");
+        else setStockFilter("ACTIVE");
+        setCategoryFilter("ALL");
+        toast.success(
+          isMy
+            ? `တွေ့ရှိပါသည်: ${matched.name} (${matched.currentStock} ${matched.unit})`
+            : `Found: ${matched.name} (${matched.currentStock} ${matched.unit})`,
+        );
+      } else {
+        toast.info(
+          isMy
+            ? `Barcode "${clean}" ဖြင့် ရှာဖွေထားပါသည်`
+            : `Filtered by barcode "${clean}"`,
+        );
+      }
+      return;
+    }
+
+    if (scannerMode === "STOCK_IN") {
+      const matched = activeProducts.find(
+        (p) =>
+          p.barcode && p.barcode.trim().toLowerCase() === clean.toLowerCase(),
+      );
+      if (!matched) {
+        toast.error(
+          isMy
+            ? `Barcode "${clean}" နှင့် ကိုက်ညီသော ပစ္စည်းမတွေ့ပါ`
+            : `No active product matches barcode "${clean}"`,
+        );
+        return;
+      }
+      setSiProductId(matched.id);
+      setSiUnitCost(String(matched.defaultCostPrice));
+      setScannerMode(null);
+      toast.success(
+        isMy ? `ရွေးချယ်ပြီး: ${matched.name}` : `Selected: ${matched.name}`,
+      );
+    }
+  }
+
   function openNewProduct() {
     setEditingProduct(null);
     setPName("");
     setPCategoryId(categoryList[0]?.id ?? "");
     setPBarcode("");
-    setBarcodeScannerOpen(false);
+    setScannerMode(null);
     setPUnit("pcs");
     setPCost("");
     setPSell("");
     setPWholesale("");
+    setPWholesaleMinQty("");
     setPExpiryDate("");
     setPMinStock("2");
     setPOpeningStock("0");
@@ -347,11 +415,14 @@ export default function ProductsClient({
     setPName(p.name);
     setPCategoryId(p.categoryId ?? "");
     setPBarcode(p.barcode ?? "");
-    setBarcodeScannerOpen(false);
+    setScannerMode(null);
     setPUnit(p.unit || "pcs");
     setPCost(String(p.defaultCostPrice));
     setPSell(String(p.defaultSellPrice));
     setPWholesale(p.wholesalePrice !== null ? String(p.wholesalePrice) : "");
+    setPWholesaleMinQty(
+      p.wholesaleMinQty !== null ? String(p.wholesaleMinQty) : "",
+    );
     setPExpiryDate(p.expiryDate ?? "");
     setPMinStock(String(p.minStock));
     setNewCatOpen(false);
@@ -415,6 +486,14 @@ export default function ProductsClient({
   function handleSaveProduct(e: React.FormEvent) {
     e.preventDefault();
     if (isPending) return;
+
+    const parsedWholesale =
+      pWholesale.trim() !== "" ? Number(pWholesale) : null;
+    const parsedWholesaleMinQty =
+      pWholesaleMinQty.trim() !== "" && Number(pWholesaleMinQty) > 0
+        ? Number(pWholesaleMinQty)
+        : null;
+
     startTransition(async () => {
       if (editingProduct) {
         const res = await updateProductAction(editingProduct.id, {
@@ -424,7 +503,8 @@ export default function ProductsClient({
           unit: pUnit,
           defaultCostPrice: Number(pCost || 0),
           defaultSellPrice: Number(pSell || 0),
-          wholesalePrice: pWholesale.trim() !== "" ? Number(pWholesale) : null,
+          wholesalePrice: parsedWholesale,
+          wholesaleMinQty: parsedWholesaleMinQty,
           expiryDate: pExpiryDate || null,
           minStock: Number(pMinStock || 0),
         });
@@ -442,7 +522,8 @@ export default function ProductsClient({
           date: pOpeningDate,
           defaultCostPrice: Number(pCost || 0),
           defaultSellPrice: Number(pSell || 0),
-          wholesalePrice: pWholesale.trim() !== "" ? Number(pWholesale) : null,
+          wholesalePrice: parsedWholesale,
+          wholesaleMinQty: parsedWholesaleMinQty,
           expiryDate: pExpiryDate || null,
           minStock: Number(pMinStock || 0),
           openingStock: Number(pOpeningStock || 0),
@@ -450,7 +531,9 @@ export default function ProductsClient({
         if (res?.error) toast.error(res.error);
         else {
           setProductDrawerOpen(false);
-          toast.success(isMy ? "ပစ္စည်းအသစ် ထည့်သွင်းပြီးပါပြီ" : "Product added");
+          toast.success(
+            isMy ? "ပစ္စည်းအသစ် ထည့်သွင်းပြီးပါပြီ" : "Product added",
+          );
         }
       }
     });
@@ -689,7 +772,7 @@ export default function ProductsClient({
         </Card>
       </div>
 
-      {/* Filters & Search */}
+      {/* Filters & Search + Camera Barcode Scan */}
       <div className="space-y-2.5 animate-fade-up delay-150">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="inline-flex flex-wrap p-1 rounded-2xl bg-[#111420] border border-[#262C42] self-start">
@@ -734,19 +817,33 @@ export default function ProductsClient({
             ))}
           </div>
 
-          <div className="relative flex-1 sm:max-w-xs">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={t.productSearchPlaceholder}
-              className="pl-9 rounded-xl bg-[#171B2B] border-[#2C334D] text-slate-100"
-            />
+          <div className="flex items-center gap-2 flex-1 sm:max-w-sm">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={t.productSearchPlaceholder}
+                className="pl-9 rounded-xl bg-[#171B2B] border-[#2C334D] text-slate-100"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setScannerMode("SEARCH")}
+              className="h-9 px-3 rounded-xl bg-[#171B2B] hover:bg-[#232940] text-rose-300 border border-rose-500/40 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 transition-colors"
+              title={
+                isMy ? "Barcode ဖြင့် ရှာဖွေမည်" : "Scan Barcode to Search"
+              }
+            >
+              <Camera className="w-3.5 h-3.5" />
+              <span>{t.scan}</span>
+            </button>
           </div>
         </div>
 
         {categoryList.length > 0 && (
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             <button
               type="button"
               onClick={() => setCategoryFilter("ALL")}
@@ -901,6 +998,7 @@ export default function ProductsClient({
                       {p.wholesalePrice !== null && (
                         <p className="font-mono text-[10px] text-sky-300">
                           WS: {formatMMK(p.wholesalePrice)}
+                          {p.wholesaleMinQty ? ` (${p.wholesaleMinQty}+)` : ""}
                         </p>
                       )}
                     </div>
@@ -1233,7 +1331,8 @@ export default function ProductsClient({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {/* Wholesale Price & Auto-Wholesale Min Qty */}
+          <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                 {isMy ? "လက်ကားဈေး (MMK)" : "Wholesale Price"}
@@ -1250,26 +1349,40 @@ export default function ProductsClient({
 
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Barcode / SKU
+                {isMy ? "လက်ကား အနည်းဆုံးအရေအတွက်" : "Min Wholesale Qty"}
               </label>
-              <div className="flex items-center gap-1.5">
-                <Input
-                  type="text"
-                  value={pBarcode}
-                  onChange={(e) => setPBarcode(e.target.value)}
-                  placeholder={isMy ? "Barcode ရိုက်ထည့်ပါ" : "Scan or type code"}
-                  className="rounded-2xl bg-[#0E111B] border-[#2B324B] font-mono text-slate-100"
-                />
-                <button
-                  type="button"
-                  onClick={() => setBarcodeScannerOpen(true)}
-                  className="h-10 px-3 rounded-2xl bg-[#0E111B] hover:bg-[#232940] text-rose-300 border border-rose-500/40 text-xs font-semibold inline-flex items-center gap-1 shrink-0 transition-colors"
-                  title={isMy ? "ကင်မရာဖြင့် Scan ဖတ်မည်" : "Scan Barcode"}
-                >
-                  <Camera className="w-4 h-4" />
-                  <span>{t.scan}</span>
-                </button>
-              </div>
+              <Input
+                type="number"
+                min={1}
+                value={pWholesaleMinQty}
+                onChange={(e) => setPWholesaleMinQty(e.target.value)}
+                placeholder={isMy ? "ဥပမာ - 5" : "e.g. 5"}
+                className="rounded-2xl bg-[#0E111B] border-[#2B324B] font-mono text-slate-100"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+              Barcode / SKU
+            </label>
+            <div className="flex items-center gap-1.5">
+              <Input
+                type="text"
+                value={pBarcode}
+                onChange={(e) => setPBarcode(e.target.value)}
+                placeholder={isMy ? "Barcode ရိုက်ထည့်ပါ" : "Scan or type code"}
+                className="rounded-2xl bg-[#0E111B] border-[#2B324B] font-mono text-slate-100"
+              />
+              <button
+                type="button"
+                onClick={() => setScannerMode("PRODUCT_FORM")}
+                className="h-10 px-3 rounded-2xl bg-[#0E111B] hover:bg-[#232940] text-rose-300 border border-rose-500/40 text-xs font-semibold inline-flex items-center gap-1 shrink-0 transition-colors"
+                title={isMy ? "ကင်မရာဖြင့် Scan ဖတ်မည်" : "Scan Barcode"}
+              >
+                <Camera className="w-4 h-4" />
+                <span>{t.scan}</span>
+              </button>
             </div>
           </div>
 
@@ -1350,20 +1463,7 @@ export default function ProductsClient({
         </form>
       </BottomDrawer>
 
-      {/* Camera Barcode Scanner for Add / Edit Product */}
-      <CameraBarcodeScanner
-        open={barcodeScannerOpen}
-        onDetected={(code) => {
-          setPBarcode(code);
-          setBarcodeScannerOpen(false);
-          toast.success(
-            isMy ? `Barcode ဖတ်ပြီးပါပြီ: ${code}` : `Scanned: ${code}`,
-          );
-        }}
-        onClose={() => setBarcodeScannerOpen(false)}
-      />
-
-      {/* Stock-In Drawer with Weighted Average Cost (WAC) */}
+      {/* Stock-In Drawer with Weighted Average Cost (WAC) + Barcode Scan */}
       <BottomDrawer
         open={stockInOpen}
         onClose={() => setStockInOpen(false)}
@@ -1406,9 +1506,21 @@ export default function ProductsClient({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                {isMy ? "ကုန်ပစ္စည်း" : "Product"}
-              </label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-xs font-semibold text-slate-300">
+                  {isMy ? "ကုန်ပစ္စည်း" : "Product"}
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setScannerMode("STOCK_IN")}
+                  className="text-[11px] font-semibold text-rose-300 hover:text-rose-200 inline-flex items-center gap-1"
+                >
+                  <Camera className="w-3 h-3" />
+                  <span>
+                    {isMy ? "Barcode စကန်ဖတ်ရွေးမည်" : "Scan Barcode"}
+                  </span>
+                </button>
+              </div>
               <EntityCombobox
                 options={productOptions}
                 value={siProductId}
@@ -1528,7 +1640,9 @@ export default function ProductsClient({
                 value={siNote}
                 onChange={(e) => setSiNote(e.target.value)}
                 placeholder={
-                  isMy ? "ဘောင်ချာနံပါတ် / မှတ်ချက်..." : "Invoice / batch note..."
+                  isMy
+                    ? "ဘောင်ချာနံပါတ် / မှတ်ချက်..."
+                    : "Invoice / batch note..."
                 }
                 className="rounded-2xl bg-[#0E111B] border-[#2B324B] text-slate-100"
               />
@@ -1637,7 +1751,7 @@ export default function ProductsClient({
                   onClick={() => setAdjDirection("PLUS")}
                   className={`py-2 rounded-xl text-xs font-semibold border ${
                     adjDirection === "PLUS"
-                      ? "bg-emerald-500/20 text-emerald-300 border-rose-500/45"
+                      ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/45"
                       : "bg-[#0E111B] text-slate-400 border-[#2B324B]"
                   }`}
                 >
@@ -1712,8 +1826,8 @@ export default function ProductsClient({
               </p>
               <p className="text-slate-400 mt-0.5">
                 {isMy
-                  ? "Barcode၊ လက်ကားဈေး၊ Expiry Date များပါ တစ်ခါတည်း ဖြည့်နိုင်ပါသည်"
-                  : "Includes Barcode, Wholesale Price, and Expiry Date columns"}
+                  ? "Barcode၊ လက်ကားဈေး၊ Min Wholesale Qty၊ Expiry Date များပါ တစ်ခါတည်း ဖြည့်နိုင်ပါသည်"
+                  : "Includes Barcode, Wholesale Price, Min Wholesale Qty, and Expiry Date columns"}
               </p>
             </div>
             <button
@@ -1729,7 +1843,9 @@ export default function ProductsClient({
 
           <div>
             <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-              {isMy ? "၂။ Opening Stock ရက်စွဲ ရွေးပါ" : "2. Opening Stock Date"}
+              {isMy
+                ? "၂။ Opening Stock ရက်စွဲ ရွေးပါ"
+                : "2. Opening Stock Date"}
             </label>
             <DatePicker value={importDate} onChange={setImportDate} />
           </div>
@@ -1765,6 +1881,13 @@ export default function ProductsClient({
           </SubmitButton>
         </form>
       </BottomDrawer>
+
+      {/* Shared Camera Barcode Scanner Modal */}
+      <CameraBarcodeScanner
+        open={scannerMode !== null}
+        onDetected={handleCameraDetected}
+        onClose={() => setScannerMode(null)}
+      />
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getTodayYangonISO } from "@/lib/date";
 import { PAYMENT_METHODS, type PaymentMethodValue } from "@/lib/constants";
+import { getDailyClosingPreviewAction } from "@/actions/closing.actions";
 import CashbookClient, {
   type WalletSummary,
   type CashbookLedgerRow,
@@ -12,12 +13,15 @@ export default async function CashbookPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
 
+  const todayISO = getTodayYangonISO();
+
   const [
     customerPayments,
     legacyOrders,
     supplierPayments,
     expenses,
     cashbookEntries,
+    closingPreview,
   ] = await Promise.all([
     prisma.customerPayment.findMany({
       where: { userId: user.id, deletedAt: null },
@@ -48,6 +52,7 @@ export default async function CashbookPage() {
       where: { userId: user.id, deletedAt: null },
       orderBy: [{ date: "desc" }, { createdAt: "desc" }],
     }),
+    getDailyClosingPreviewAction(todayISO),
   ]);
 
   const inTotals = new Map<PaymentMethodValue, number>();
@@ -189,7 +194,8 @@ export default async function CashbookPage() {
     <CashbookClient
       wallets={wallets}
       entries={rows}
-      todayISO={getTodayYangonISO()}
+      todayISO={todayISO}
+      initialClosingPreview={closingPreview}
     />
   );
 }

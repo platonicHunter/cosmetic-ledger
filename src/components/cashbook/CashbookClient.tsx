@@ -6,10 +6,12 @@ import {
   createCashbookEntryAction,
   deleteCashbookEntryAction,
 } from "@/actions/cashbook.actions";
+import type { DailyClosingPreview } from "@/actions/closing.actions";
 import { useLanguage } from "@/lib/i18n";
 import BottomDrawer from "@/components/shared/BottomDrawer";
 import DatePicker from "@/components/shared/DatePicker";
 import PaymentMethodPicker from "@/components/shared/PaymentMethodPicker";
+import DailyClosingDrawer from "./DailyClosingDrawer";
 import { SubmitButton } from "@/components/ui/SubmitButton";
 import {
   formatMMK,
@@ -24,6 +26,8 @@ import {
   ArrowUpRight,
   Trash2,
   Calendar,
+  ClipboardCheck,
+  CheckCircle2,
 } from "lucide-react";
 
 export type WalletSummary = {
@@ -59,15 +63,18 @@ export default function CashbookClient({
   wallets,
   entries,
   todayISO,
+  initialClosingPreview,
 }: {
   wallets: WalletSummary[];
   entries: CashbookLedgerRow[];
   todayISO: string;
+  initialClosingPreview: DailyClosingPreview;
 }) {
   const { lang } = useLanguage();
   const isMy = lang === "my";
 
   const [filterKind, setFilterKind] = useState<string>("ALL");
+  const [closingOpen, setClosingOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
 
   // Cashbook Action Drawer
@@ -82,6 +89,7 @@ export default function CashbookClient({
   const [note, setNote] = useState("");
 
   const totalLiquidBalance = wallets.reduce((s, w) => s + w.balance, 0);
+  const todayClosed = initialClosingPreview.existingClosing;
 
   const visibleEntries = entries.filter((e) => {
     if (filterKind === "ALL") return true;
@@ -127,16 +135,27 @@ export default function CashbookClient({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-fade-up">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-white">
-            {isMy ? "ငွေစာရင်းနှင့် Wallet လက်ကျန်များ" : "Cashbook & Wallet Balances"}
+            {isMy
+              ? "ငွေစာရင်းနှင့် Wallet လက်ကျန်များ"
+              : "Cashbook & Wallet Balances"}
           </h1>
           <p className="text-sm text-slate-400 mt-0.5">
             {isMy
-              ? "Cash၊ KPay၊ Wave နှင့် AYA လက်ကျန်ငွေများနှင့် အကောင့်အချင်းချင်း ငွေလွှဲမှုများ စီမံပါ"
-              : "Live balances across Cash, KPay, Wave, and AYA with internal transfers"}
+              ? "Cash၊ KPay၊ Wave နှင့် AYA လက်ကျန်ငွေများနှင့် နေ့စဉ်ဆိုင်သိမ်း ငွေစာရင်းချုပ် စီမံပါ"
+              : "Live balances across Cash, KPay, Wave, and AYA with daily cash closing"}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setClosingOpen(true)}
+            className="px-3.5 py-2.5 text-xs font-semibold bg-linear-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white border border-rose-400/30 rounded-2xl shadow-lg shadow-rose-950/50 inline-flex items-center gap-1.5"
+          >
+            <ClipboardCheck className="w-3.5 h-3.5" />
+            <span>{isMy ? "နေ့ချုပ်ငွေစာရင်း" : "Daily Closing"}</span>
+          </button>
+
           <button
             type="button"
             onClick={() => openEntryDrawer("TRANSFER")}
@@ -166,9 +185,9 @@ export default function CashbookClient({
         </div>
       </div>
 
-      {/* Total Liquid Cash Banner + 4 Wallet Cards */}
+      {/* Total Liquid Cash Banner + Today Closing Quick Strip + 4 Wallet Cards */}
       <div className="space-y-3.5 animate-fade-up delay-75">
-        <div className="bg-linear-to-r from-[#171B2B] to-[#1F243A] border border-[#2F3754] rounded-3xl p-5 flex items-center justify-between">
+        <div className="bg-linear-to-r from-[#171B2B] to-[#1F243A] border border-[#2F3754] rounded-3xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
             <div className="p-3 rounded-2xl bg-rose-500/15 border border-rose-500/35 text-rose-400">
               <Landmark className="w-6 h-6" />
@@ -188,6 +207,42 @@ export default function CashbookClient({
               </p>
             </div>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setClosingOpen(true)}
+            className={`px-4 py-2.5 rounded-2xl border text-left transition-all ${
+              todayClosed
+                ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-200"
+                : "bg-[#0E111B]/80 hover:bg-[#151A29] border-[#2C334D] text-slate-200"
+            }`}
+          >
+            <div className="flex items-center gap-1.5 text-xs font-bold">
+              {todayClosed ? (
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+              ) : (
+                <ClipboardCheck className="w-3.5 h-3.5 text-rose-400" />
+              )}
+              <span>
+                {todayClosed
+                  ? isMy
+                    ? "ယနေ့ ငွေစာရင်းချုပ်ပြီး ✓"
+                    : "Today's Cash Closed ✓"
+                  : isMy
+                    ? "ယနေ့ Expected Cash"
+                    : "Today's Expected Cash"}
+              </span>
+            </div>
+            <p className="font-mono text-xs text-slate-300 mt-0.5">
+              {todayClosed
+                ? `Actual: ${formatMMK(todayClosed.actualCash)} (${
+                    todayClosed.difference === 0
+                      ? "Balanced"
+                      : `${todayClosed.difference > 0 ? "+" : ""}${formatMMK(todayClosed.difference)}`
+                  })`
+                : `${formatMMK(initialClosingPreview.expectedCash)} →`}
+            </p>
+          </button>
         </div>
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
@@ -367,6 +422,13 @@ export default function CashbookClient({
           })
         )}
       </div>
+
+      {/* Daily Cash Closing Drawer */}
+      <DailyClosingDrawer
+        open={closingOpen}
+        onClose={() => setClosingOpen(false)}
+        initialPreview={initialClosingPreview}
+      />
 
       {/* Add Cashbook Entry Drawer */}
       <BottomDrawer
