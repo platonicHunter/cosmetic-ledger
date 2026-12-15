@@ -9,9 +9,30 @@ const DEMO_SHOP_PRESETS = [
     supplier: { name: "Korea Beauty Wholesale", phone: "09-444555666" },
     customer: { name: "Ma Su Myat (VIP)", phone: "09-222333444" },
     products: [
-      { name: "COSRX Snail Mucin Essence", cost: 24000, sell: 32000, qty: 20 },
-      { name: "Beauty of Joseon Sunscreen", cost: 18000, sell: 25000, qty: 25 },
-      { name: "Laneige Lip Sleeping Mask", cost: 21000, sell: 28000, qty: 15 },
+      {
+        name: "COSRX Snail Mucin Essence",
+        cost: 24000,
+        sell: 32000,
+        wholesale: 29000,
+        wholesaleMinQty: 3,
+        qty: 20,
+      },
+      {
+        name: "Beauty of Joseon Sunscreen",
+        cost: 18000,
+        sell: 25000,
+        wholesale: 22500,
+        wholesaleMinQty: 5,
+        qty: 25,
+      },
+      {
+        name: "Laneige Lip Sleeping Mask",
+        cost: 21000,
+        sell: 28000,
+        wholesale: 25500,
+        wholesaleMinQty: 4,
+        qty: 15,
+      },
     ],
   },
   {
@@ -21,9 +42,30 @@ const DEMO_SHOP_PRESETS = [
     supplier: { name: "Bangkok Cosmetic Supply", phone: "09-333444555" },
     customer: { name: "Daw Khin Thandar", phone: "09-111222333" },
     products: [
-      { name: "Anua Heartleaf Toner 250ml", cost: 22000, sell: 30000, qty: 18 },
-      { name: "Rom&nd Juicy Lasting Tint", cost: 13500, sell: 18500, qty: 30 },
-      { name: "Innisfree Green Tea Serum", cost: 26000, sell: 35000, qty: 14 },
+      {
+        name: "Anua Heartleaf Toner 250ml",
+        cost: 22000,
+        sell: 30000,
+        wholesale: 27000,
+        wholesaleMinQty: 3,
+        qty: 18,
+      },
+      {
+        name: "Rom&nd Juicy Lasting Tint",
+        cost: 13500,
+        sell: 18500,
+        wholesale: 16500,
+        wholesaleMinQty: 6,
+        qty: 30,
+      },
+      {
+        name: "Innisfree Green Tea Serum",
+        cost: 26000,
+        sell: 35000,
+        wholesale: 32000,
+        wholesaleMinQty: 3,
+        qty: 14,
+      },
     ],
   },
 ];
@@ -50,10 +92,12 @@ export async function deleteShopUsersSafely(userIds: string[]) {
     }),
     prisma.order.deleteMany({ where: { userId: { in: userIds } } }),
 
-    // 3. Stock & Expenses
+    // 3. Stock, Expenses, Cashbook & Daily Closings
     prisma.stockIn.deleteMany({ where: { userId: { in: userIds } } }),
     prisma.stockAdjustment.deleteMany({ where: { userId: { in: userIds } } }),
     prisma.expense.deleteMany({ where: { userId: { in: userIds } } }),
+    prisma.cashbookEntry.deleteMany({ where: { userId: { in: userIds } } }),
+    prisma.dailyClosing.deleteMany({ where: { userId: { in: userIds } } }),
 
     // 4. Master records
     prisma.product.deleteMany({ where: { userId: { in: userIds } } }),
@@ -170,6 +214,8 @@ export async function seedDemoShopAccounts(params: {
           unit: "pcs",
           defaultCostPrice: sp.cost,
           defaultSellPrice: sp.sell,
+          wholesalePrice: sp.wholesale,
+          wholesaleMinQty: sp.wholesaleMinQty,
           minStock: 5,
         },
       });
