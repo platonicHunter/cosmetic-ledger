@@ -63,7 +63,7 @@ export async function createShopCategoryAction(rawName: string) {
 }
 
 // ============================================================================
-// PRODUCT CRUD (WITH BARCODE, WHOLESALE PRICE & EXPIRY DATE)
+// PRODUCT CRUD (WITH BARCODE, WHOLESALE PRICE/MIN QTY & EXPIRY DATE)
 // ============================================================================
 
 const optionalPriceSchema = z
@@ -72,6 +72,14 @@ const optionalPriceSchema = z
   .transform((val) => {
     if (val === "" || val === null || val === undefined) return null;
     return Number.isFinite(val) ? val : null;
+  });
+
+const optionalMinQtySchema = z
+  .union([z.coerce.number().int().min(0), z.null(), z.literal("")])
+  .optional()
+  .transform((val) => {
+    if (val === "" || val === null || val === undefined) return null;
+    return Number.isFinite(val) && val > 0 ? val : null;
   });
 
 const optionalDateSchema = z
@@ -99,6 +107,7 @@ const createProductSchema = z.object({
   defaultCostPrice: z.coerce.number().int().min(0),
   defaultSellPrice: z.coerce.number().int().min(0),
   wholesalePrice: optionalPriceSchema,
+  wholesaleMinQty: optionalMinQtySchema,
   expiryDate: optionalDateSchema,
   minStock: z.coerce.number().int().min(0).default(2),
   openingStock: z.coerce.number().int().min(0).default(0),
@@ -110,6 +119,16 @@ export async function createProductAction(
   const user = await requireUser();
   const parsed = createProductSchema.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues[0].message };
+
+  if (
+    parsed.data.wholesaleMinQty !== null &&
+    parsed.data.wholesalePrice === null
+  ) {
+    return {
+      error:
+        "လက်ကားအနည်းဆုံး အရေအတွက် သတ်မှတ်ပါက လက်ကားဈေး (Wholesale Price) ပါ ထည့်သွင်းပေးပါ",
+    };
+  }
 
   try {
     if (parsed.data.openingStock > 0) {
@@ -139,6 +158,7 @@ export async function createProductAction(
           defaultCostPrice: parsed.data.defaultCostPrice,
           defaultSellPrice: parsed.data.defaultSellPrice,
           wholesalePrice: parsed.data.wholesalePrice,
+          wholesaleMinQty: parsed.data.wholesaleMinQty,
           expiryDate: parsed.data.expiryDate,
           minStock: parsed.data.minStock,
         },
@@ -180,6 +200,7 @@ const updateProductSchema = z.object({
   defaultCostPrice: z.coerce.number().int().min(0),
   defaultSellPrice: z.coerce.number().int().min(0),
   wholesalePrice: optionalPriceSchema,
+  wholesaleMinQty: optionalMinQtySchema,
   expiryDate: optionalDateSchema,
   minStock: z.coerce.number().int().min(0).default(2),
 });
@@ -191,6 +212,16 @@ export async function updateProductAction(
   const user = await requireUser();
   const parsed = updateProductSchema.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues[0].message };
+
+  if (
+    parsed.data.wholesaleMinQty !== null &&
+    parsed.data.wholesalePrice === null
+  ) {
+    return {
+      error:
+        "လက်ကားအနည်းဆုံး အရေအတွက် သတ်မှတ်ပါက လက်ကားဈေး (Wholesale Price) ပါ ထည့်သွင်းပေးပါ",
+    };
+  }
 
   const existing = await prisma.product.findFirst({
     where: { id: productId, userId: user.id },
@@ -223,6 +254,7 @@ export async function updateProductAction(
       defaultCostPrice: parsed.data.defaultCostPrice,
       defaultSellPrice: parsed.data.defaultSellPrice,
       wholesalePrice: parsed.data.wholesalePrice,
+      wholesaleMinQty: parsed.data.wholesaleMinQty,
       expiryDate: parsed.data.expiryDate,
       minStock: parsed.data.minStock,
     },
@@ -529,6 +561,7 @@ export async function downloadProductImportTemplateAction() {
     { header: "Cost Price", key: "cost", width: 15 },
     { header: "Sell Price", key: "sell", width: 15 },
     { header: "Wholesale Price", key: "wholesale", width: 17 },
+    { header: "Min Wholesale Qty", key: "wholesaleMinQty", width: 19 },
     { header: "Opening Stock", key: "stock", width: 15 },
     { header: "Min Stock", key: "minStock", width: 13 },
     { header: "Expiry Date", key: "expiry", width: 16 },
@@ -552,6 +585,7 @@ export async function downloadProductImportTemplateAction() {
     cost: 12000,
     sell: 15000,
     wholesale: 13800,
+    wholesaleMinQty: 5,
     stock: 20,
     minStock: 3,
     expiry: "2027-12-31",
@@ -565,6 +599,7 @@ export async function downloadProductImportTemplateAction() {
     cost: 6500,
     sell: 9500,
     wholesale: 8500,
+    wholesaleMinQty: 10,
     stock: 15,
     minStock: 5,
     expiry: "",
@@ -592,7 +627,8 @@ function cellToString(val: ExcelJS.CellValue): string {
   if (typeof val === "object") {
     if ("text" in val && typeof val.text === "string") return val.text.trim();
     if ("result" in val && val.result !== undefined) {
-      if (val.result instanceof Date) return val.result.toISOString().slice(0, 10);
+      if (val.result instanceof Date)
+        return val.result.toISOString().slice(0, 10);
       return String(val.result).trim();
     }
     if ("richText" in val && Array.isArray(val.richText)) {
@@ -644,6 +680,7 @@ export async function bulkImportProductsAction(
       cost: 4,
       sell: 5,
       wholesale: -1,
+      wholesaleMinQty: -1,
       stock: 6,
       minStock: 7,
       expiry: -1,
@@ -657,8 +694,14 @@ export async function bulkImportProductsAction(
         colIdx.barcode = colNumber;
       else if (h.includes("unit")) colIdx.unit = colNumber;
       else if (h.includes("cost")) colIdx.cost = colNumber;
+      else if (
+        h.includes("wholesale") &&
+        (h.includes("qty") || h.includes("min"))
+      )
+        colIdx.wholesaleMinQty = colNumber;
       else if (h.includes("wholesale")) colIdx.wholesale = colNumber;
-      else if (h.includes("sell") || h.includes("price")) colIdx.sell = colNumber;
+      else if (h.includes("sell") || h.includes("price"))
+        colIdx.sell = colNumber;
       else if (h.includes("opening") || h === "stock") colIdx.stock = colNumber;
       else if (h.includes("min")) colIdx.minStock = colNumber;
       else if (h.includes("exp")) colIdx.expiry = colNumber;
@@ -672,6 +715,7 @@ export async function bulkImportProductsAction(
       costPrice: number;
       sellPrice: number;
       wholesalePrice: number | null;
+      wholesaleMinQty: number | null;
       openingStock: number;
       minStock: number;
       expiryDate: string | null;
@@ -684,7 +728,9 @@ export async function bulkImportProductsAction(
       const name = cellToString(row.getCell(colIdx.name).value);
       const categoryName = cellToString(row.getCell(colIdx.category).value);
       const barcodeRaw =
-        colIdx.barcode > 0 ? cellToString(row.getCell(colIdx.barcode).value) : "";
+        colIdx.barcode > 0
+          ? cellToString(row.getCell(colIdx.barcode).value)
+          : "";
       const unitRaw = cellToString(row.getCell(colIdx.unit).value);
       const costVal = cellToNonNegInt(row.getCell(colIdx.cost).value, 0);
       const sellVal = cellToNonNegInt(row.getCell(colIdx.sell).value, 0);
@@ -696,6 +742,14 @@ export async function bulkImportProductsAction(
         colIdx.wholesale > 0 && wholesaleRaw
           ? cellToNonNegInt(row.getCell(colIdx.wholesale).value, 0)
           : null;
+      const wsMinQtyRaw =
+        colIdx.wholesaleMinQty > 0
+          ? cellToString(row.getCell(colIdx.wholesaleMinQty).value)
+          : "";
+      const wsMinQtyParsed =
+        colIdx.wholesaleMinQty > 0 && wsMinQtyRaw
+          ? cellToNonNegInt(row.getCell(colIdx.wholesaleMinQty).value, 0)
+          : null;
       const stockVal = cellToNonNegInt(row.getCell(colIdx.stock).value, 0);
       const minStockVal = cellToNonNegInt(
         row.getCell(colIdx.minStock).value,
@@ -704,7 +758,13 @@ export async function bulkImportProductsAction(
       const expiryRaw =
         colIdx.expiry > 0 ? cellToString(row.getCell(colIdx.expiry).value) : "";
 
-      if (!name && !categoryName && !unitRaw && costVal === 0 && sellVal === 0) {
+      if (
+        !name &&
+        !categoryName &&
+        !unitRaw &&
+        costVal === 0 &&
+        sellVal === 0
+      ) {
         continue;
       }
 
@@ -716,10 +776,19 @@ export async function bulkImportProductsAction(
         sellVal === null ||
         stockVal === null ||
         minStockVal === null ||
-        (wholesaleRaw && wholesaleVal === null)
+        (wholesaleRaw && wholesaleVal === null) ||
+        (wsMinQtyRaw && wsMinQtyParsed === null)
       ) {
         return {
           error: `Row ${r} ("${name}"): ဈေးနှုန်းနှင့် အရေအတွက်များသည် 0 နှင့်အထက် ဂဏန်းဖြစ်ရပါမည်`,
+        };
+      }
+      const normalizedWsMinQty =
+        wsMinQtyParsed !== null && wsMinQtyParsed > 0 ? wsMinQtyParsed : null;
+
+      if (normalizedWsMinQty !== null && wholesaleVal === null) {
+        return {
+          error: `Row ${r} ("${name}"): Min Wholesale Qty သတ်မှတ်ပါက Wholesale Price ပါ ထည့်သွင်းရပါမည်`,
         };
       }
       if (expiryRaw && !/^\d{4}-\d{2}-\d{2}$/.test(expiryRaw)) {
@@ -736,6 +805,7 @@ export async function bulkImportProductsAction(
         costPrice: costVal,
         sellPrice: sellVal,
         wholesalePrice: wholesaleVal,
+        wholesaleMinQty: normalizedWsMinQty,
         openingStock: stockVal,
         minStock: minStockVal,
         expiryDate: expiryRaw || null,
@@ -743,7 +813,9 @@ export async function bulkImportProductsAction(
     }
 
     if (rowsToImport.length === 0) {
-      return { error: "Excel ဖိုင်ထဲတွင် ထည့်သွင်းမည့် ပစ္စည်းစာရင်း မပါဝင်ပါ" };
+      return {
+        error: "Excel ဖိုင်ထဲတွင် ထည့်သွင်းမည့် ပစ္စည်းစာရင်း မပါဝင်ပါ",
+      };
     }
 
     if (rowsToImport.length > 500) {
@@ -832,6 +904,7 @@ export async function bulkImportProductsAction(
             defaultCostPrice: item.costPrice,
             defaultSellPrice: item.sellPrice,
             wholesalePrice: item.wholesalePrice,
+            wholesaleMinQty: item.wholesaleMinQty,
             expiryDate: item.expiryDate,
             minStock: item.minStock,
           },

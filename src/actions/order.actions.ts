@@ -43,6 +43,18 @@ function buildLineFingerprint(
     .join("|");
 }
 
+function isSerializationError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const code = "code" in err ? String((err as { code?: unknown }).code) : "";
+  const msg =
+    "message" in err ? String((err as { message?: unknown }).message) : "";
+  return (
+    code === "P2034" ||
+    msg.includes("could not serialize access") ||
+    msg.includes("deadlock detected")
+  );
+}
+
 export async function createSaleAction(
   input: z.input<typeof createSaleSchema>,
 ) {
@@ -53,6 +65,7 @@ export async function createSaleAction(
   }
 
   let duplicatePrevented = false;
+  let createdOrderId: string | undefined;
 
   try {
     await assertDateUnlocked(user.id, parsed.data.orderDate);
@@ -108,160 +121,179 @@ export async function createSaleAction(
 
     const incomingFingerprint = buildLineFingerprint(lineItems);
 
-    await prisma.$transaction(async (tx) => {
-      let resolvedCustomerId = parsed.data.customerId || "";
+    // Retry up to 2 times if concurrent checkout triggers PostgreSQL Serializable conflict
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        await prisma.$transaction(
+          async (tx) => {
+            let resolvedCustomerId = parsed.data.customerId || "";
 
-      if (resolvedCustomerId) {
-        const existing = await tx.customer.findFirst({
-          where: { id: resolvedCustomerId, userId: user.id },
-          select: { id: true },
-        });
-        if (!existing) {
-          throw new Error("Selected customer not found");
+            if (resolvedCustomerId) {
+              const existing = await tx.customer.findFirst({
+                where: { id: resolvedCustomerId, userId: user.id },
+                select: { id: true },
+              });
+              if (!existing) {
+                throw new Error("Selected customer not found");
+              }
+            } else {
+              const buyerName =
+                parsed.data.customerName?.trim() || "Walk-in Customer";
+              const customer = await tx.customer.upsert({
+                where: { userId_name: { userId: user.id, name: buyerName } },
+                update: {},
+                create: {
+                  userId: user.id,
+                  name: buyerName,
+                },
+              });
+              resolvedCustomerId = customer.id;
+            }
+
+            // Duplicate Order Guard: prevent double-submit within 10 seconds
+            const recentCandidates = await tx.order.findMany({
+              where: {
+                userId: user.id,
+                customerId: resolvedCustomerId,
+                orderDate: parsed.data.orderDate,
+                subtotal,
+                discount,
+                deliveryFee,
+                totalAmount,
+                paidAmount,
+                deletedAt: null,
+                createdAt: { gte: new Date(Date.now() - 10_000) },
+              },
+              select: {
+                id: true,
+                items: {
+                  select: { productId: true, quantity: true, unitPrice: true },
+                },
+              },
+              orderBy: { createdAt: "desc" },
+              take: 5,
+            });
+
+            const duplicateMatch = recentCandidates.find(
+              (cand) =>
+                buildLineFingerprint(cand.items) === incomingFingerprint,
+            );
+
+            if (duplicateMatch) {
+              duplicatePrevented = true;
+              createdOrderId = duplicateMatch.id;
+              return;
+            }
+
+            // Atomic Stock Verification inside Serializable Transaction
+            const [stockInSums, adjustmentSums, soldSums] = await Promise.all([
+              tx.stockIn.groupBy({
+                by: ["productId"],
+                where: {
+                  userId: user.id,
+                  productId: { in: productIds },
+                  deletedAt: null,
+                },
+                _sum: { quantity: true },
+              }),
+              tx.stockAdjustment.groupBy({
+                by: ["productId"],
+                where: {
+                  userId: user.id,
+                  productId: { in: productIds },
+                  deletedAt: null,
+                },
+                _sum: { quantity: true },
+              }),
+              tx.orderItem.groupBy({
+                by: ["productId"],
+                where: {
+                  productId: { in: productIds },
+                  order: { userId: user.id, deletedAt: null },
+                },
+                _sum: { quantity: true },
+              }),
+            ]);
+
+            const inMap = new Map(
+              stockInSums.map((s) => [s.productId, s._sum.quantity ?? 0]),
+            );
+            const adjMap = new Map(
+              adjustmentSums.map((a) => [a.productId, a._sum.quantity ?? 0]),
+            );
+            const soldMap = new Map(
+              soldSums.map((o) => [o.productId, o._sum.quantity ?? 0]),
+            );
+
+            for (const [pid, reqQty] of requestedMap.entries()) {
+              const prod = productMap.get(pid)!;
+              const available =
+                (inMap.get(pid) ?? 0) +
+                (adjMap.get(pid) ?? 0) -
+                (soldMap.get(pid) ?? 0);
+              const unitLabel = prod.unit || "pcs";
+
+              if (available <= 0) {
+                throw new Error(
+                  `"${prod.name}" တွင် လက်ကျန် Stock မရှိတော့ပါ (0 ${unitLabel})`,
+                );
+              }
+              if (reqQty > available) {
+                throw new Error(
+                  `"${prod.name}" လက်ကျန်မလုံလောက်ပါ (လက်ကျန်: ${available} ${unitLabel}၊ ရောင်းလိုသည်: ${reqQty} ${unitLabel})`,
+                );
+              }
+            }
+
+            const order = await tx.order.create({
+              data: {
+                userId: user.id,
+                customerId: resolvedCustomerId,
+                orderDate: parsed.data.orderDate,
+                subtotal,
+                discount,
+                deliveryFee,
+                totalAmount,
+                paidAmount,
+                status,
+                paymentMethod: resolvedMethod,
+                paidDate: paidAmount > 0 ? parsed.data.orderDate : null,
+                note: parsed.data.note || null,
+                items: {
+                  create: lineItems,
+                },
+              },
+            });
+
+            createdOrderId = order.id;
+
+            if (paidAmount > 0 && resolvedMethod) {
+              await tx.customerPayment.create({
+                data: {
+                  userId: user.id,
+                  customerId: resolvedCustomerId,
+                  orderId: order.id,
+                  date: parsed.data.orderDate,
+                  amount: paidAmount,
+                  paymentMethod: resolvedMethod,
+                  note:
+                    status === "PAID"
+                      ? "Paid in full on sale"
+                      : "Partial payment on sale",
+                },
+              });
+            }
+          },
+          { isolationLevel: "Serializable" },
+        );
+        break;
+      } catch (txErr) {
+        if (attempt === 0 && isSerializationError(txErr)) {
+          continue;
         }
-      } else {
-        const buyerName =
-          parsed.data.customerName?.trim() || "Walk-in Customer";
-        const customer = await tx.customer.upsert({
-          where: { userId_name: { userId: user.id, name: buyerName } },
-          update: {},
-          create: {
-            userId: user.id,
-            name: buyerName,
-          },
-        });
-        resolvedCustomerId = customer.id;
+        throw txErr;
       }
-
-      // Duplicate Order Guard: prevent double-submit within 10 seconds on slow connections
-      const recentCandidates = await tx.order.findMany({
-        where: {
-          userId: user.id,
-          customerId: resolvedCustomerId,
-          orderDate: parsed.data.orderDate,
-          subtotal,
-          discount,
-          deliveryFee,
-          totalAmount,
-          paidAmount,
-          deletedAt: null,
-          createdAt: { gte: new Date(Date.now() - 10_000) },
-        },
-        select: {
-          id: true,
-          items: {
-            select: { productId: true, quantity: true, unitPrice: true },
-          },
-        },
-        orderBy: { createdAt: "desc" },
-        take: 5,
-      });
-
-      const alreadyRecorded = recentCandidates.some(
-        (cand) => buildLineFingerprint(cand.items) === incomingFingerprint,
-      );
-
-      if (alreadyRecorded) {
-        duplicatePrevented = true;
-        return;
-      }
-
-      const [stockInSums, adjustmentSums, soldSums] = await Promise.all([
-        tx.stockIn.groupBy({
-          by: ["productId"],
-          where: {
-            userId: user.id,
-            productId: { in: productIds },
-            deletedAt: null,
-          },
-          _sum: { quantity: true },
-        }),
-        tx.stockAdjustment.groupBy({
-          by: ["productId"],
-          where: {
-            userId: user.id,
-            productId: { in: productIds },
-            deletedAt: null,
-          },
-          _sum: { quantity: true },
-        }),
-        tx.orderItem.groupBy({
-          by: ["productId"],
-          where: {
-            productId: { in: productIds },
-            order: { userId: user.id, deletedAt: null },
-          },
-          _sum: { quantity: true },
-        }),
-      ]);
-
-      const inMap = new Map(
-        stockInSums.map((s) => [s.productId, s._sum.quantity ?? 0]),
-      );
-      const adjMap = new Map(
-        adjustmentSums.map((a) => [a.productId, a._sum.quantity ?? 0]),
-      );
-      const soldMap = new Map(
-        soldSums.map((o) => [o.productId, o._sum.quantity ?? 0]),
-      );
-
-      for (const [pid, reqQty] of requestedMap.entries()) {
-        const prod = productMap.get(pid)!;
-        const available =
-          (inMap.get(pid) ?? 0) +
-          (adjMap.get(pid) ?? 0) -
-          (soldMap.get(pid) ?? 0);
-        const unitLabel = prod.unit || "pcs";
-
-        if (available <= 0) {
-          throw new Error(
-            `"${prod.name}" တွင် လက်ကျန် Stock မရှိတော့ပါ (0 ${unitLabel})`,
-          );
-        }
-        if (reqQty > available) {
-          throw new Error(
-            `"${prod.name}" လက်ကျန်မလုံလောက်ပါ (လက်ကျန်: ${available} ${unitLabel}၊ ရောင်းလိုသည်: ${reqQty} ${unitLabel})`,
-          );
-        }
-      }
-
-      const order = await tx.order.create({
-        data: {
-          userId: user.id,
-          customerId: resolvedCustomerId,
-          orderDate: parsed.data.orderDate,
-          subtotal,
-          discount,
-          deliveryFee,
-          totalAmount,
-          paidAmount,
-          status,
-          paymentMethod: resolvedMethod,
-          paidDate: paidAmount > 0 ? parsed.data.orderDate : null,
-          note: parsed.data.note || null,
-          items: {
-            create: lineItems,
-          },
-        },
-      });
-
-      if (paidAmount > 0 && resolvedMethod) {
-        await tx.customerPayment.create({
-          data: {
-            userId: user.id,
-            customerId: resolvedCustomerId,
-            orderId: order.id,
-            date: parsed.data.orderDate,
-            amount: paidAmount,
-            paymentMethod: resolvedMethod,
-            note:
-              status === "PAID"
-                ? "Paid in full on sale"
-                : "Partial payment on sale",
-          },
-        });
-      }
-    });
+    }
   } catch (err) {
     return {
       error:
@@ -271,6 +303,7 @@ export async function createSaleAction(
 
   if (!duplicatePrevented) {
     revalidatePath("/sales");
+    revalidatePath("/pos");
     revalidatePath("/customers");
     revalidatePath("/products");
     revalidatePath("/cashbook");
@@ -278,13 +311,24 @@ export async function createSaleAction(
     revalidatePath("/");
   }
 
-  return { success: true };
+  return { success: true, orderId: createdOrderId };
 }
 
-export async function deleteSaleAction(orderId: string) {
+export async function deleteSaleAction(orderId: string, voidReason?: string) {
   const user = await requireUser();
+
+  if (voidReason !== undefined && voidReason.trim().length < 2) {
+    return { error: "ဘောင်ချာပယ်ဖျက်ရသည့် အကြောင်းအရင်း ထည့်သွင်းပါ" };
+  }
+
   const order = await prisma.order.findFirst({
     where: { id: orderId, userId: user.id, deletedAt: null },
+    select: {
+      id: true,
+      customerId: true,
+      orderDate: true,
+      returns: { select: { id: true } },
+    },
   });
   if (!order) return { error: "Sales record not found" };
 
@@ -292,15 +336,37 @@ export async function deleteSaleAction(orderId: string) {
     await assertDateUnlocked(user.id, order.orderDate);
 
     const now = new Date();
+    const voucherCode = order.id.slice(-6).toUpperCase();
+    const resolvedReason = voidReason?.trim() || `Voided by ${user.name}`;
+
     await prisma.$transaction(async (tx) => {
       await tx.order.update({
         where: { id: orderId },
-        data: { deletedAt: now },
+        data: {
+          deletedAt: now,
+          voidReason: resolvedReason,
+        },
       });
+
+      // Void all linked customer payments & cash refunds on this order
       await tx.customerPayment.updateMany({
         where: { orderId, userId: user.id, deletedAt: null },
         data: { deletedAt: now },
       });
+
+      // If this order previously had partial returns, void those SALES_RETURN stock additions
+      // so product stock is not double-restored when the parent order is voided
+      if (order.returns.length > 0) {
+        await tx.stockAdjustment.updateMany({
+          where: {
+            userId: user.id,
+            reason: "SALES_RETURN",
+            deletedAt: null,
+            note: { startsWith: `Return from Voucher #${voucherCode}` },
+          },
+          data: { deletedAt: now },
+        });
+      }
     });
   } catch (err) {
     return {
@@ -309,6 +375,7 @@ export async function deleteSaleAction(orderId: string) {
   }
 
   revalidatePath("/sales");
+  revalidatePath("/pos");
   revalidatePath("/customers");
   revalidatePath(`/customers/${order.customerId}`);
   revalidatePath("/products");
@@ -413,6 +480,7 @@ export async function createSalesReturnAction(
               : "UNPAID";
 
       const voucherCode = order.id.slice(-6).toUpperCase();
+      const auditReason = parsed.data.note || "Customer return";
 
       await tx.salesReturn.create({
         data: {
@@ -424,7 +492,7 @@ export async function createSalesReturnAction(
           creditReduced,
           cashRefundAmount,
           refundMethod: cashRefundAmount > 0 ? parsed.data.refundMethod : null,
-          note: parsed.data.note || null,
+          note: auditReason,
           items: {
             create: returnLines,
           },
@@ -444,9 +512,7 @@ export async function createSalesReturnAction(
             date: parsed.data.returnDate,
             quantity: rl.quantity,
             reason: "SALES_RETURN",
-            note: `Return from Voucher #${voucherCode}${
-              parsed.data.note ? ` (${parsed.data.note})` : ""
-            }`,
+            note: `Return from Voucher #${voucherCode} (${auditReason})`,
           },
         });
       }
@@ -470,7 +536,7 @@ export async function createSalesReturnAction(
             date: parsed.data.returnDate,
             amount: -cashRefundAmount,
             paymentMethod: parsed.data.refundMethod,
-            note: `Sales Return Refund (#${voucherCode})`,
+            note: `Sales Return Refund (#${voucherCode}) — ${auditReason}`,
           },
         });
       }
@@ -483,6 +549,7 @@ export async function createSalesReturnAction(
   }
 
   revalidatePath("/sales");
+  revalidatePath("/pos");
   revalidatePath("/customers");
   revalidatePath("/products");
   revalidatePath("/cashbook");
