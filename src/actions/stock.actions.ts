@@ -13,13 +13,93 @@ async function requireUser() {
   return user;
 }
 
+function revalidateInventoryPaths() {
+  revalidatePath("/products");
+  revalidatePath("/sales");
+  revalidatePath("/pos");
+  revalidatePath("/");
+}
+
+// ============================================================================
+// SHOP-SPECIFIC PRODUCT CATEGORY
+// ============================================================================
+
+export async function createShopCategoryAction(rawName: string) {
+  const user = await requireUser();
+  const name = rawName.trim();
+  if (!name) {
+    return { error: "Category အမည် ထည့်သွင်းပါ" };
+  }
+  if (name.length > 60) {
+    return { error: "Category အမည် ရှည်လွန်းပါသည်" };
+  }
+
+  const existing = await prisma.productCategory.findFirst({
+    where: {
+      OR: [{ userId: user.id }, { userId: null }],
+      name: { equals: name, mode: "insensitive" },
+    },
+    select: { id: true, name: true, userId: true },
+  });
+
+  if (existing) {
+    return { error: `"${existing.name}" Category ရှိပြီးသား ဖြစ်ပါသည်` };
+  }
+
+  const created = await prisma.productCategory.create({
+    data: {
+      userId: user.id,
+      name,
+      isActive: true,
+    },
+    select: { id: true, name: true },
+  });
+
+  revalidateInventoryPaths();
+  return {
+    success: true,
+    category: { id: created.id, name: created.name, isOwn: true },
+  };
+}
+
+// ============================================================================
+// PRODUCT CRUD (WITH BARCODE, WHOLESALE PRICE & EXPIRY DATE)
+// ============================================================================
+
+const optionalPriceSchema = z
+  .union([z.coerce.number().int().min(0), z.null(), z.literal("")])
+  .optional()
+  .transform((val) => {
+    if (val === "" || val === null || val === undefined) return null;
+    return Number.isFinite(val) ? val : null;
+  });
+
+const optionalDateSchema = z
+  .string()
+  .trim()
+  .optional()
+  .nullable()
+  .refine(
+    (val) => !val || /^\d{4}-\d{2}-\d{2}$/.test(val),
+    "Invalid expiry date format",
+  )
+  .transform((val) => (val && val.length > 0 ? val : null));
+
 const createProductSchema = z.object({
   name: z.string().trim().min(1, "Product name is required"),
   categoryId: z.string().trim().optional(),
+  barcode: z
+    .string()
+    .trim()
+    .optional()
+    .nullable()
+    .transform((v) => (v && v.length > 0 ? v : null)),
   unit: z.string().trim().min(1).default("pcs"),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   defaultCostPrice: z.coerce.number().int().min(0),
   defaultSellPrice: z.coerce.number().int().min(0),
+  wholesalePrice: optionalPriceSchema,
+  expiryDate: optionalDateSchema,
   minStock: z.coerce.number().int().min(0).default(2),
   openingStock: z.coerce.number().int().min(0).default(0),
 });
@@ -36,15 +116,30 @@ export async function createProductAction(
       await assertDateUnlocked(user.id, parsed.data.date);
     }
 
+    if (parsed.data.barcode) {
+      const dupBarcode = await prisma.product.findFirst({
+        where: { userId: user.id, barcode: parsed.data.barcode },
+        select: { name: true },
+      });
+      if (dupBarcode) {
+        return {
+          error: `Barcode "${parsed.data.barcode}" ကို "${dupBarcode.name}" တွင် အသုံးပြုထားပြီးသား ဖြစ်ပါသည်`,
+        };
+      }
+    }
+
     await prisma.$transaction(async (tx) => {
       const product = await tx.product.create({
         data: {
           userId: user.id,
           name: parsed.data.name,
           categoryId: parsed.data.categoryId || null,
+          barcode: parsed.data.barcode,
           unit: parsed.data.unit,
           defaultCostPrice: parsed.data.defaultCostPrice,
           defaultSellPrice: parsed.data.defaultSellPrice,
+          wholesalePrice: parsed.data.wholesalePrice,
+          expiryDate: parsed.data.expiryDate,
           minStock: parsed.data.minStock,
         },
       });
@@ -68,18 +163,24 @@ export async function createProductAction(
     };
   }
 
-  revalidatePath("/products");
-  revalidatePath("/sales");
-  revalidatePath("/");
+  revalidateInventoryPaths();
   return { success: true };
 }
 
 const updateProductSchema = z.object({
   name: z.string().trim().min(1, "Product name is required"),
   categoryId: z.string().trim().optional(),
+  barcode: z
+    .string()
+    .trim()
+    .optional()
+    .nullable()
+    .transform((v) => (v && v.length > 0 ? v : null)),
   unit: z.string().trim().min(1).default("pcs"),
   defaultCostPrice: z.coerce.number().int().min(0),
   defaultSellPrice: z.coerce.number().int().min(0),
+  wholesalePrice: optionalPriceSchema,
+  expiryDate: optionalDateSchema,
   minStock: z.coerce.number().int().min(0).default(2),
 });
 
@@ -96,21 +197,38 @@ export async function updateProductAction(
   });
   if (!existing) return { error: "Product not found" };
 
+  if (parsed.data.barcode) {
+    const dupBarcode = await prisma.product.findFirst({
+      where: {
+        userId: user.id,
+        barcode: parsed.data.barcode,
+        id: { not: productId },
+      },
+      select: { name: true },
+    });
+    if (dupBarcode) {
+      return {
+        error: `Barcode "${parsed.data.barcode}" ကို "${dupBarcode.name}" တွင် အသုံးပြုထားပြီးသား ဖြစ်ပါသည်`,
+      };
+    }
+  }
+
   await prisma.product.update({
     where: { id: productId },
     data: {
       name: parsed.data.name,
       categoryId: parsed.data.categoryId || null,
+      barcode: parsed.data.barcode,
       unit: parsed.data.unit,
       defaultCostPrice: parsed.data.defaultCostPrice,
       defaultSellPrice: parsed.data.defaultSellPrice,
+      wholesalePrice: parsed.data.wholesalePrice,
+      expiryDate: parsed.data.expiryDate,
       minStock: parsed.data.minStock,
     },
   });
 
-  revalidatePath("/products");
-  revalidatePath("/sales");
-  revalidatePath("/");
+  revalidateInventoryPaths();
   return { success: true };
 }
 
@@ -126,8 +244,7 @@ export async function toggleArchiveProductAction(productId: string) {
     data: { isArchived: !existing.isArchived },
   });
 
-  revalidatePath("/products");
-  revalidatePath("/sales");
+  revalidateInventoryPaths();
   return { success: true };
 }
 
@@ -167,10 +284,13 @@ export async function deleteProductAction(productId: string) {
     await tx.product.delete({ where: { id: productId } });
   });
 
-  revalidatePath("/products");
-  revalidatePath("/sales");
+  revalidateInventoryPaths();
   return { success: true };
 }
+
+// ============================================================================
+// STOCK-IN & ADJUSTMENTS
+// ============================================================================
 
 const stockInSchema = z.object({
   supplierId: z.string().min(1, "Select a supplier"),
@@ -276,10 +396,8 @@ export async function createStockInAction(
     };
   }
 
-  revalidatePath("/products");
+  revalidateInventoryPaths();
   revalidatePath("/suppliers");
-  revalidatePath("/sales");
-  revalidatePath("/");
   return { success: true };
 }
 
@@ -302,10 +420,8 @@ export async function deleteStockInAction(stockInId: string) {
     };
   }
 
-  revalidatePath("/products");
+  revalidateInventoryPaths();
   revalidatePath("/suppliers");
-  revalidatePath("/sales");
-  revalidatePath("/");
   return { success: true };
 }
 
@@ -353,10 +469,8 @@ export async function createStockAdjustmentAction(
     };
   }
 
-  revalidatePath("/products");
-  revalidatePath("/sales");
+  revalidateInventoryPaths();
   revalidatePath("/reports");
-  revalidatePath("/");
   return { success: true };
 }
 
@@ -379,10 +493,8 @@ export async function deleteStockAdjustmentAction(adjustmentId: string) {
     };
   }
 
-  revalidatePath("/products");
-  revalidatePath("/sales");
+  revalidateInventoryPaths();
   revalidatePath("/reports");
-  revalidatePath("/");
   return { success: true };
 }
 
@@ -391,10 +503,13 @@ export async function deleteStockAdjustmentAction(adjustmentId: string) {
 // ============================================================================
 
 export async function downloadProductImportTemplateAction() {
-  await requireUser();
+  const user = await requireUser();
 
   const categories = await prisma.productCategory.findMany({
-    where: { isActive: true },
+    where: {
+      isActive: true,
+      OR: [{ userId: user.id }, { userId: null }],
+    },
     select: { name: true },
     orderBy: { name: "asc" },
     take: 2,
@@ -409,11 +524,14 @@ export async function downloadProductImportTemplateAction() {
   sheet.columns = [
     { header: "Product Name", key: "name", width: 32 },
     { header: "Category", key: "category", width: 20 },
+    { header: "Barcode", key: "barcode", width: 18 },
     { header: "Unit", key: "unit", width: 12 },
-    { header: "Cost Price", key: "cost", width: 16 },
-    { header: "Sell Price", key: "sell", width: 16 },
-    { header: "Opening Stock", key: "stock", width: 16 },
-    { header: "Min Stock", key: "minStock", width: 14 },
+    { header: "Cost Price", key: "cost", width: 15 },
+    { header: "Sell Price", key: "sell", width: 15 },
+    { header: "Wholesale Price", key: "wholesale", width: 17 },
+    { header: "Opening Stock", key: "stock", width: 15 },
+    { header: "Min Stock", key: "minStock", width: 13 },
+    { header: "Expiry Date", key: "expiry", width: 16 },
   ];
 
   const headerRow = sheet.getRow(1);
@@ -429,21 +547,27 @@ export async function downloadProductImportTemplateAction() {
   sheet.addRow({
     name: "NIVEA Body Lotion 400ml",
     category: sampleCat1,
+    barcode: "8850001234567",
     unit: "bottle",
     cost: 12000,
     sell: 15000,
+    wholesale: 13800,
     stock: 20,
     minStock: 3,
+    expiry: "2027-12-31",
   });
 
   sheet.addRow({
     name: "Velvet Lip Tint #02 Rose",
     category: sampleCat2,
+    barcode: "",
     unit: "pcs",
     cost: 6500,
     sell: 9500,
+    wholesale: 8500,
     stock: 15,
     minStock: 5,
+    expiry: "",
   });
 
   const outBuffer = await workbook.xlsx.writeBuffer();
@@ -462,10 +586,15 @@ const bulkImportSchema = z.object({
 
 function cellToString(val: ExcelJS.CellValue): string {
   if (val === null || val === undefined) return "";
+  if (val instanceof Date) {
+    return val.toISOString().slice(0, 10);
+  }
   if (typeof val === "object") {
     if ("text" in val && typeof val.text === "string") return val.text.trim();
-    if ("result" in val && val.result !== undefined)
+    if ("result" in val && val.result !== undefined) {
+      if (val.result instanceof Date) return val.result.toISOString().slice(0, 10);
       return String(val.result).trim();
+    }
     if ("richText" in val && Array.isArray(val.richText)) {
       return val.richText
         .map((r) => r.text)
@@ -506,37 +635,46 @@ export async function bulkImportProductsAction(
       return { error: "Excel ဖိုင်ထဲတွင် Worksheet မတွေ့ပါ" };
     }
 
-    // Map column headers flexibly
     const headerRow = sheet.getRow(1);
     const colIdx = {
       name: 1,
       category: 2,
+      barcode: -1,
       unit: 3,
       cost: 4,
       sell: 5,
+      wholesale: -1,
       stock: 6,
       minStock: 7,
+      expiry: -1,
     };
 
     headerRow.eachCell((cell, colNumber) => {
       const h = cellToString(cell.value).toLowerCase();
       if (h.includes("product") || h === "name") colIdx.name = colNumber;
       else if (h.includes("category")) colIdx.category = colNumber;
+      else if (h.includes("barcode") || h.includes("sku"))
+        colIdx.barcode = colNumber;
       else if (h.includes("unit")) colIdx.unit = colNumber;
       else if (h.includes("cost")) colIdx.cost = colNumber;
+      else if (h.includes("wholesale")) colIdx.wholesale = colNumber;
       else if (h.includes("sell") || h.includes("price")) colIdx.sell = colNumber;
       else if (h.includes("opening") || h === "stock") colIdx.stock = colNumber;
       else if (h.includes("min")) colIdx.minStock = colNumber;
+      else if (h.includes("exp")) colIdx.expiry = colNumber;
     });
 
     type ParsedImportRow = {
       name: string;
       categoryName: string;
+      barcode: string | null;
       unit: string;
       costPrice: number;
       sellPrice: number;
+      wholesalePrice: number | null;
       openingStock: number;
       minStock: number;
+      expiryDate: string | null;
     };
 
     const rowsToImport: ParsedImportRow[] = [];
@@ -545,16 +683,27 @@ export async function bulkImportProductsAction(
       const row = sheet.getRow(r);
       const name = cellToString(row.getCell(colIdx.name).value);
       const categoryName = cellToString(row.getCell(colIdx.category).value);
+      const barcodeRaw =
+        colIdx.barcode > 0 ? cellToString(row.getCell(colIdx.barcode).value) : "";
       const unitRaw = cellToString(row.getCell(colIdx.unit).value);
       const costVal = cellToNonNegInt(row.getCell(colIdx.cost).value, 0);
       const sellVal = cellToNonNegInt(row.getCell(colIdx.sell).value, 0);
+      const wholesaleRaw =
+        colIdx.wholesale > 0
+          ? cellToString(row.getCell(colIdx.wholesale).value)
+          : "";
+      const wholesaleVal =
+        colIdx.wholesale > 0 && wholesaleRaw
+          ? cellToNonNegInt(row.getCell(colIdx.wholesale).value, 0)
+          : null;
       const stockVal = cellToNonNegInt(row.getCell(colIdx.stock).value, 0);
       const minStockVal = cellToNonNegInt(
         row.getCell(colIdx.minStock).value,
         2,
       );
+      const expiryRaw =
+        colIdx.expiry > 0 ? cellToString(row.getCell(colIdx.expiry).value) : "";
 
-      // Skip blank trailing rows
       if (!name && !categoryName && !unitRaw && costVal === 0 && sellVal === 0) {
         continue;
       }
@@ -566,21 +715,30 @@ export async function bulkImportProductsAction(
         costVal === null ||
         sellVal === null ||
         stockVal === null ||
-        minStockVal === null
+        minStockVal === null ||
+        (wholesaleRaw && wholesaleVal === null)
       ) {
         return {
           error: `Row ${r} ("${name}"): ဈေးနှုန်းနှင့် အရေအတွက်များသည် 0 နှင့်အထက် ဂဏန်းဖြစ်ရပါမည်`,
+        };
+      }
+      if (expiryRaw && !/^\d{4}-\d{2}-\d{2}$/.test(expiryRaw)) {
+        return {
+          error: `Row ${r} ("${name}"): Expiry Date သည် YYYY-MM-DD ပုံစံ (ဥပမာ 2027-12-31) ဖြစ်ရပါမည်`,
         };
       }
 
       rowsToImport.push({
         name,
         categoryName,
+        barcode: barcodeRaw || null,
         unit: unitRaw || "pcs",
         costPrice: costVal,
         sellPrice: sellVal,
+        wholesalePrice: wholesaleVal,
         openingStock: stockVal,
         minStock: minStockVal,
+        expiryDate: expiryRaw || null,
       });
     }
 
@@ -600,11 +758,15 @@ export async function bulkImportProductsAction(
 
     const [categories, existingProducts] = await Promise.all([
       prisma.productCategory.findMany({
+        where: {
+          isActive: true,
+          OR: [{ userId: user.id }, { userId: null }],
+        },
         select: { id: true, name: true },
       }),
       prisma.product.findMany({
         where: { userId: user.id },
-        select: { name: true },
+        select: { name: true, barcode: true },
       }),
     ]);
 
@@ -613,6 +775,11 @@ export async function bulkImportProductsAction(
     );
     const existingNames = new Set(
       existingProducts.map((p) => p.name.trim().toLowerCase()),
+    );
+    const existingBarcodes = new Set(
+      existingProducts
+        .map((p) => p.barcode?.trim().toLowerCase())
+        .filter((b): b is string => Boolean(b)),
     );
 
     let importedCount = 0;
@@ -627,18 +794,45 @@ export async function bulkImportProductsAction(
         }
         existingNames.add(key);
 
-        const matchedCategoryId = item.categoryName
-          ? (categoryByLower.get(item.categoryName.toLowerCase()) ?? null)
-          : null;
+        let safeBarcode = item.barcode;
+        if (safeBarcode) {
+          const bKey = safeBarcode.toLowerCase();
+          if (existingBarcodes.has(bKey)) {
+            safeBarcode = null;
+          } else {
+            existingBarcodes.add(bKey);
+          }
+        }
+
+        let matchedCategoryId: string | null = null;
+        if (item.categoryName) {
+          const catKey = item.categoryName.toLowerCase();
+          matchedCategoryId = categoryByLower.get(catKey) ?? null;
+          if (!matchedCategoryId) {
+            const newCat = await tx.productCategory.create({
+              data: {
+                userId: user.id,
+                name: item.categoryName,
+                isActive: true,
+              },
+              select: { id: true },
+            });
+            matchedCategoryId = newCat.id;
+            categoryByLower.set(catKey, newCat.id);
+          }
+        }
 
         const created = await tx.product.create({
           data: {
             userId: user.id,
             name: item.name,
             categoryId: matchedCategoryId,
+            barcode: safeBarcode,
             unit: item.unit,
             defaultCostPrice: item.costPrice,
             defaultSellPrice: item.sellPrice,
+            wholesalePrice: item.wholesalePrice,
+            expiryDate: item.expiryDate,
             minStock: item.minStock,
           },
         });
@@ -660,9 +854,7 @@ export async function bulkImportProductsAction(
       }
     });
 
-    revalidatePath("/products");
-    revalidatePath("/sales");
-    revalidatePath("/");
+    revalidateInventoryPaths();
 
     return {
       success: true,

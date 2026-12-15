@@ -57,6 +57,7 @@ export async function deleteShopUsersSafely(userIds: string[]) {
 
     // 4. Master records
     prisma.product.deleteMany({ where: { userId: { in: userIds } } }),
+    prisma.productCategory.deleteMany({ where: { userId: { in: userIds } } }),
     prisma.customer.deleteMany({ where: { userId: { in: userIds } } }),
     prisma.supplier.deleteMany({ where: { userId: { in: userIds } } }),
 
@@ -108,11 +109,15 @@ export async function seedDemoShopAccounts(params: {
   const count = Math.min(params.count ?? 2, DEMO_SHOP_PRESETS.length);
   const passwordHash = await bcrypt.hash("1234", 10);
 
-  const skincareCategory = await prisma.productCategory.upsert({
-    where: { name: "Skincare" },
-    update: {},
-    create: { name: "Skincare", isActive: true },
+  let skincareCategory = await prisma.productCategory.findFirst({
+    where: { userId: null, name: "Skincare" },
   });
+
+  if (!skincareCategory) {
+    skincareCategory = await prisma.productCategory.create({
+      data: { userId: null, name: "Skincare", isActive: true },
+    });
+  }
 
   const createdShops: { name: string; username: string }[] = [];
 

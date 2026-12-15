@@ -50,8 +50,8 @@ model User {
   monthlyFee         Int      @default(0)
   paidAmount         Int      @default(0)
   billingNote        String?
-  subscriptionEndsAt String?   
-  lastLoginAt        DateTime? 
+  subscriptionEndsAt String?
+  lastLoginAt        DateTime?
   shopPhone          String?
   shopAddress        String?
   receiptFooter      String?
@@ -59,27 +59,34 @@ model User {
   createdAt          DateTime @default(now())
   updatedAt          DateTime @default(now()) @updatedAt
 
-  products         Product[]
-  customers        Customer[]
-  suppliers        Supplier[]
-  orders           Order[]
-  customerPayments CustomerPayment[]
-  stockIns         StockIn[]
-  supplierPayments SupplierPayment[]
-  stockAdjustments StockAdjustment[]
-  expenses         Expense[]
-  cashbookEntries  CashbookEntry[]
-  salesReturns     SalesReturn[]
+  categories           ProductCategory[]
+  products             Product[]
+  customers            Customer[]
+  suppliers            Supplier[]
+  orders               Order[]
+  customerPayments     CustomerPayment[]
+  stockIns             StockIn[]
+  supplierPayments     SupplierPayment[]
+  stockAdjustments     StockAdjustment[]
+  expenses             Expense[]
+  cashbookEntries      CashbookEntry[]
+  salesReturns         SalesReturn[]
   announcements        SystemAnnouncement[]
   subscriptionPayments SubscriptionPayment[]
 }
 
 model ProductCategory {
   id        String    @id @default(cuid())
-  name      String    @unique
+  userId    String?
+  name      String
   isActive  Boolean   @default(true)
   createdAt DateTime  @default(now())
-  products  Product[]
+
+  user     User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  products Product[]
+
+  @@unique([userId, name])
+  @@index([userId])
 }
 
 model Product {
@@ -87,9 +94,13 @@ model Product {
   userId           String
   categoryId       String?
   name             String
+  barcode          String?
   unit             String   @default("pcs")
   defaultCostPrice Int
   defaultSellPrice Int
+  wholesalePrice   Int?
+  expiryDate       String?
+  imageUrl         String?
   minStock         Int      @default(2)
   isArchived       Boolean  @default(false)
   createdAt        DateTime @default(now())
@@ -103,6 +114,7 @@ model Product {
   salesReturnItems SalesReturnItem[]
 
   @@index([userId])
+  @@index([userId, barcode])
 }
 
 model Customer {
@@ -338,7 +350,6 @@ model CashbookEntry {
   @@index([userId, date])
 }
 
-
 model SystemAnnouncement {
   id           String   @id @default(cuid())
   targetUserId String?  // null = ဆိုင်အားလုံး (Broadcast), userId = သီးသန့်ဆိုင်တစ်ဆိုင်တည်း
@@ -353,14 +364,14 @@ model SystemAnnouncement {
 }
 
 model SubscriptionPayment {
-  id           String   @id @default(cuid())
-  userId       String
-  amount       Int
-  paymentMethod String  @default("KPAY") // CASH, KPAY, WAVEPAY, AYAPAY
-  monthsAdded  Int      @default(1)
-  paidDate     String   // YYYY-MM-DD (Yangon date)
-  note         String?
-  createdAt    DateTime @default(now())
+  id            String   @id @default(cuid())
+  userId        String
+  amount        Int
+  paymentMethod String   @default("KPAY") // CASH, KPAY, WAVEPAY, AYAPAY
+  monthsAdded   Int      @default(1)
+  paidDate      String   // YYYY-MM-DD (Yangon date)
+  note          String?
+  createdAt     DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 

@@ -13,6 +13,7 @@ import {
   deleteStockAdjustmentAction,
   downloadProductImportTemplateAction,
   bulkImportProductsAction,
+  createShopCategoryAction,
 } from "@/actions/stock.actions";
 import BottomDrawer from "@/components/shared/BottomDrawer";
 import DatePicker from "@/components/shared/DatePicker";
@@ -41,6 +42,9 @@ import {
   FileSpreadsheet,
   Download,
   Upload,
+  Barcode,
+  CalendarClock,
+  FolderPlus,
 } from "lucide-react";
 
 export type ProductRow = {
@@ -48,9 +52,12 @@ export type ProductRow = {
   name: string;
   categoryId: string | null;
   categoryName: string | null;
+  barcode: string | null;
   unit: string;
   defaultCostPrice: number;
   defaultSellPrice: number;
+  wholesalePrice: number | null;
+  expiryDate: string | null;
   minStock: number;
   isArchived: boolean;
   currentStock: number;
@@ -72,7 +79,7 @@ export type StockMovementRow = {
   note: string | null;
 };
 
-type CategoryOption = { id: string; name: string };
+type CategoryOption = { id: string; name: string; isOwn?: boolean };
 type SupplierOption = { id: string; name: string; phone: string | null };
 
 const UNIT_PRESETS = [
@@ -89,6 +96,12 @@ const UNIT_PRESETS = [
   { value: "kg", label: "kg (ကီလို)" },
   { value: "ml", label: "ml (မီလီလီတာ)" },
 ];
+
+function getDaysUntil(fromISO: string, toISO: string): number {
+  const a = Date.parse(`${fromISO}T00:00:00Z`);
+  const b = Date.parse(`${toISO}T00:00:00Z`);
+  return Math.round((b - a) / 86400000);
+}
 
 function UnitDropdownInput({
   value,
@@ -194,19 +207,29 @@ export default function ProductsClient({
 }) {
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("ALL");
-  const [stockFilter, setStockFilter] = useState<"ACTIVE" | "LOW" | "ARCHIVED">(
-    "ACTIVE",
-  );
+  const [stockFilter, setStockFilter] = useState<
+    "ACTIVE" | "LOW" | "EXPIRING" | "ARCHIVED"
+  >("ACTIVE");
   const [isPending, startTransition] = useTransition();
+
+  // Shop Categories local list (updates immediately when user adds new category)
+  const [categoryList, setCategoryList] =
+    useState<CategoryOption[]>(categories);
+  const [newCatOpen, setNewCatOpen] = useState(false);
+  const [newCatName, setNewCatName] = useState("");
+  const [creatingCat, setCreatingCat] = useState(false);
 
   // Add / Edit Product Drawer
   const [productDrawerOpen, setProductDrawerOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<ProductRow | null>(null);
   const [pName, setPName] = useState("");
   const [pCategoryId, setPCategoryId] = useState("");
+  const [pBarcode, setPBarcode] = useState("");
   const [pUnit, setPUnit] = useState("pcs");
   const [pCost, setPCost] = useState("");
   const [pSell, setPSell] = useState("");
+  const [pWholesale, setPWholesale] = useState("");
+  const [pExpiryDate, setPExpiryDate] = useState("");
   const [pMinStock, setPMinStock] = useState("2");
   const [pOpeningStock, setPOpeningStock] = useState("0");
   const [pOpeningDate, setPOpeningDate] = useState(todayISO);
@@ -244,6 +267,9 @@ export default function ProductsClient({
   const lowStockProducts = activeProducts.filter(
     (p) => p.currentStock <= p.minStock,
   );
+  const expiringProducts = activeProducts.filter(
+    (p) => p.expiryDate && getDaysUntil(todayISO, p.expiryDate) <= 30,
+  );
   const totalValuation = activeProducts.reduce((s, p) => s + p.stockValue, 0);
 
   const filteredProducts = products.filter((p) => {
@@ -252,6 +278,12 @@ export default function ProductsClient({
     } else {
       if (p.isArchived) return false;
       if (stockFilter === "LOW" && p.currentStock > p.minStock) return false;
+      if (
+        stockFilter === "EXPIRING" &&
+        (!p.expiryDate || getDaysUntil(todayISO, p.expiryDate) > 30)
+      ) {
+        return false;
+      }
     }
 
     if (categoryFilter !== "ALL" && p.categoryId !== categoryFilter) {
@@ -262,7 +294,8 @@ export default function ProductsClient({
       const q = search.trim().toLowerCase();
       return (
         p.name.toLowerCase().includes(q) ||
-        (p.categoryName ?? "").toLowerCase().includes(q)
+        (p.categoryName ?? "").toLowerCase().includes(q) ||
+        (p.barcode ?? "").toLowerCase().includes(q)
       );
     }
     return true;
@@ -284,13 +317,18 @@ export default function ProductsClient({
   function openNewProduct() {
     setEditingProduct(null);
     setPName("");
-    setPCategoryId(categories[0]?.id ?? "");
+    setPCategoryId(categoryList[0]?.id ?? "");
+    setPBarcode("");
     setPUnit("pcs");
     setPCost("");
     setPSell("");
+    setPWholesale("");
+    setPExpiryDate("");
     setPMinStock("2");
     setPOpeningStock("0");
     setPOpeningDate(todayISO);
+    setNewCatOpen(false);
+    setNewCatName("");
     setProductDrawerOpen(true);
   }
 
@@ -298,11 +336,38 @@ export default function ProductsClient({
     setEditingProduct(p);
     setPName(p.name);
     setPCategoryId(p.categoryId ?? "");
+    setPBarcode(p.barcode ?? "");
     setPUnit(p.unit || "pcs");
     setPCost(String(p.defaultCostPrice));
     setPSell(String(p.defaultSellPrice));
+    setPWholesale(p.wholesalePrice !== null ? String(p.wholesalePrice) : "");
+    setPExpiryDate(p.expiryDate ?? "");
     setPMinStock(String(p.minStock));
+    setNewCatOpen(false);
+    setNewCatName("");
     setProductDrawerOpen(true);
+  }
+
+  async function handleQuickCreateCategory() {
+    if (creatingCat || !newCatName.trim()) return;
+    setCreatingCat(true);
+    try {
+      const res = await createShopCategoryAction(newCatName);
+      if ("error" in res && res.error) {
+        toast.error(res.error);
+      } else if ("category" in res && res.category) {
+        const added = res.category;
+        setCategoryList((prev) =>
+          [...prev, added].sort((a, b) => a.name.localeCompare(b.name)),
+        );
+        setPCategoryId(added.id);
+        setNewCatName("");
+        setNewCatOpen(false);
+        toast.success(`Category "${added.name}" ထည့်သွင်းပြီးပါပြီ`);
+      }
+    } finally {
+      setCreatingCat(false);
+    }
   }
 
   function openStockIn(preselectProductId?: string) {
@@ -340,9 +405,12 @@ export default function ProductsClient({
         const res = await updateProductAction(editingProduct.id, {
           name: pName,
           categoryId: pCategoryId || undefined,
+          barcode: pBarcode || null,
           unit: pUnit,
           defaultCostPrice: Number(pCost || 0),
           defaultSellPrice: Number(pSell || 0),
+          wholesalePrice: pWholesale.trim() !== "" ? Number(pWholesale) : null,
+          expiryDate: pExpiryDate || null,
           minStock: Number(pMinStock || 0),
         });
         if (res?.error) toast.error(res.error);
@@ -354,10 +422,13 @@ export default function ProductsClient({
         const res = await createProductAction({
           name: pName,
           categoryId: pCategoryId || undefined,
+          barcode: pBarcode || null,
           unit: pUnit,
           date: pOpeningDate,
           defaultCostPrice: Number(pCost || 0),
           defaultSellPrice: Number(pSell || 0),
+          wholesalePrice: pWholesale.trim() !== "" ? Number(pWholesale) : null,
+          expiryDate: pExpiryDate || null,
           minStock: Number(pMinStock || 0),
           openingStock: Number(pOpeningStock || 0),
         });
@@ -464,7 +535,7 @@ export default function ProductsClient({
         setImportOpen(false);
         setImportFile(null);
         toast.success(
-         `ပစ္စည်း ${res.importedCount} မျိုး ထည့်သွင်းပြီးပါပြီ${
+          `ပစ္စည်း ${res.importedCount} မျိုး ထည့်သွင်းပြီးပါပြီ${
             skipped > 0 ? ` (ရှိပြီးသား ${skipped} ခု ကျော်ခဲ့သည်)` : ""
           }`,
         );
@@ -497,8 +568,8 @@ export default function ProductsClient({
             Products &amp; Inventory
           </h1>
           <p className="text-sm text-slate-400 mt-0.5">
-            Manage stock levels, Weighted Average Cost (WAC), and stock
-            movements
+            Manage stock levels, Barcode, Wholesale prices, Expiry dates &amp;
+            WAC
           </p>
         </div>
 
@@ -599,11 +670,19 @@ export default function ProductsClient({
       {/* Filters & Search */}
       <div className="space-y-2.5 animate-fade-up delay-150">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="inline-flex p-1 rounded-2xl bg-[#111420] border border-[#262C42] self-start">
+          <div className="inline-flex flex-wrap p-1 rounded-2xl bg-[#111420] border border-[#262C42] self-start">
             {(
               [
                 { id: "ACTIVE", label: `Active (${activeProducts.length})` },
                 { id: "LOW", label: `Low Stock (${lowStockProducts.length})` },
+                ...(expiringProducts.length > 0
+                  ? [
+                      {
+                        id: "EXPIRING" as const,
+                        label: `Expiring (${expiringProducts.length})`,
+                      },
+                    ]
+                  : []),
                 {
                   id: "ARCHIVED",
                   label: `Archived (${
@@ -632,13 +711,13 @@ export default function ProductsClient({
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search product or category..."
+              placeholder="Search name, category, or barcode..."
               className="pl-9 rounded-xl bg-[#171B2B] border-[#2C334D] text-slate-100"
             />
           </div>
         </div>
 
-        {categories.length > 0 && (
+        {categoryList.length > 0 && (
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
             <button
               type="button"
@@ -651,7 +730,7 @@ export default function ProductsClient({
             >
               All Categories
             </button>
-            {categories.map((cat) => (
+            {categoryList.map((cat) => (
               <button
                 key={cat.id}
                 type="button"
@@ -684,14 +763,22 @@ export default function ProductsClient({
           filteredProducts.map((p) => {
             const isLow = !p.isArchived && p.currentStock <= p.minStock;
             const unitProfit = p.defaultSellPrice - p.defaultCostPrice;
+            const daysToExpiry = p.expiryDate
+              ? getDaysUntil(todayISO, p.expiryDate)
+              : null;
+            const isExpired = daysToExpiry !== null && daysToExpiry < 0;
+            const isExpiringSoon =
+              daysToExpiry !== null && daysToExpiry >= 0 && daysToExpiry <= 30;
 
             return (
               <Card
                 key={p.id}
                 className={`bg-[#171B2B] border rounded-3xl transition-all ${
-                  isLow
-                    ? "border-amber-500/45"
-                    : "border-[#2C334D] hover:border-rose-500/45"
+                  isExpired
+                    ? "border-rose-500/55"
+                    : isLow || isExpiringSoon
+                      ? "border-amber-500/45"
+                      : "border-[#2C334D] hover:border-rose-500/45"
                 }`}
               >
                 <CardContent className="p-4 sm:p-5 space-y-3">
@@ -709,12 +796,38 @@ export default function ProductsClient({
                             {p.categoryName}
                           </Badge>
                         )}
+                        {p.barcode && (
+                          <Badge
+                            variant="outline"
+                            className="text-[10px] font-mono bg-[#0F121D] text-sky-300 border-sky-500/35 inline-flex items-center gap-1"
+                          >
+                            <Barcode className="w-3 h-3" />
+                            {p.barcode}
+                          </Badge>
+                        )}
                         {isLow && (
                           <Badge
                             variant="outline"
                             className="text-[10px] bg-amber-500/15 text-amber-300 border-amber-500/40"
                           >
                             Low Stock (Min {p.minStock})
+                          </Badge>
+                        )}
+                        {p.expiryDate && (
+                          <Badge
+                            variant="outline"
+                            className={`text-[10px] font-mono inline-flex items-center gap-1 ${
+                              isExpired
+                                ? "bg-rose-500/20 text-rose-300 border-rose-500/45"
+                                : isExpiringSoon
+                                  ? "bg-amber-500/15 text-amber-300 border-amber-500/40"
+                                  : "bg-[#0F121D] text-slate-400 border-[#2B324B]"
+                            }`}
+                          >
+                            <CalendarClock className="w-3 h-3" />
+                            {isExpired
+                              ? `Expired: ${p.expiryDate}`
+                              : `Exp: ${p.expiryDate}`}
                           </Badge>
                         )}
                       </div>
@@ -751,10 +864,17 @@ export default function ProductsClient({
                       </p>
                     </div>
                     <div>
-                      <p className="text-[10px] text-slate-400">Sell Price</p>
+                      <p className="text-[10px] text-slate-400">
+                        Retail / Wholesale
+                      </p>
                       <p className="font-mono font-semibold text-white mt-0.5">
                         {formatMMK(p.defaultSellPrice)}
                       </p>
+                      {p.wholesalePrice !== null && (
+                        <p className="font-mono text-[10px] text-sky-300">
+                          WS: {formatMMK(p.wholesalePrice)}
+                        </p>
+                      )}
                     </div>
                     <div>
                       <p className="text-[10px] text-slate-400">Unit Margin</p>
@@ -932,7 +1052,7 @@ export default function ProductsClient({
         open={productDrawerOpen}
         onClose={() => setProductDrawerOpen(false)}
         title={editingProduct ? "Edit Product" : "Add New Product"}
-        subtitle="Set product unit, cost price, selling price, and low-stock alert"
+        subtitle="Set category, barcode, unit, retail/wholesale price & expiry date"
       >
         <form onSubmit={handleSaveProduct} className="space-y-4">
           <div>
@@ -948,18 +1068,29 @@ export default function ProductsClient({
             />
           </div>
 
+          {/* Category (with Inline Shop-Specific Category Creator) & Unit */}
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Category
-              </label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-xs font-semibold text-slate-300">
+                  Category
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setNewCatOpen((v) => !v)}
+                  className="text-[11px] font-semibold text-rose-300 hover:text-rose-200 inline-flex items-center gap-1"
+                >
+                  <FolderPlus className="w-3 h-3" />
+                  <span>{newCatOpen ? "Close" : "+ New"}</span>
+                </button>
+              </div>
               <select
                 value={pCategoryId}
                 onChange={(e) => setPCategoryId(e.target.value)}
                 className="w-full h-10 px-3 rounded-2xl bg-[#0E111B] border border-[#2B324B] text-sm text-slate-100"
               >
                 <option value="">Uncategorized</option>
-                {categories.map((c) => (
+                {categoryList.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
                   </option>
@@ -975,6 +1106,26 @@ export default function ProductsClient({
             </div>
           </div>
 
+          {newCatOpen && (
+            <div className="p-3 rounded-2xl bg-[#0E111B] border border-rose-500/35 flex items-center gap-2">
+              <Input
+                value={newCatName}
+                onChange={(e) => setNewCatName(e.target.value)}
+                placeholder="ဆိုင်အတွက် Category အမည်အသစ်..."
+                className="h-9 rounded-xl bg-[#171B2B] border-[#2B324B] text-xs text-slate-100"
+              />
+              <button
+                type="button"
+                disabled={creatingCat || !newCatName.trim()}
+                onClick={handleQuickCreateCategory}
+                className="px-3.5 h-9 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white text-xs font-semibold shrink-0"
+              >
+                {creatingCat ? "..." : "Add"}
+              </button>
+            </div>
+          )}
+
+          {/* Cost Price & Retail Sell Price */}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
@@ -993,7 +1144,7 @@ export default function ProductsClient({
 
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Sell Price (ရောင်းဈေး MMK)
+                Retail Price (လက်လီဈေး)
               </label>
               <Input
                 type="number"
@@ -1007,7 +1158,50 @@ export default function ProductsClient({
             </div>
           </div>
 
+          {/* Wholesale Price & Barcode */}
           <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                Wholesale (လက်ကားဈေး)
+              </label>
+              <Input
+                type="number"
+                min={0}
+                value={pWholesale}
+                onChange={(e) => setPWholesale(e.target.value)}
+                placeholder="Optional"
+                className="rounded-2xl bg-[#0E111B] border-[#2B324B] font-mono text-slate-100"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                Barcode / SKU
+              </label>
+              <Input
+                type="text"
+                value={pBarcode}
+                onChange={(e) => setPBarcode(e.target.value)}
+                placeholder="Scan or type code"
+                className="rounded-2xl bg-[#0E111B] border-[#2B324B] font-mono text-slate-100"
+              />
+            </div>
+          </div>
+
+          {/* Expiry Date & Low Stock Alert Min */}
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                Expiry Date (သက်တမ်းကုန်)
+              </label>
+              <input
+                type="date"
+                value={pExpiryDate}
+                onChange={(e) => setPExpiryDate(e.target.value)}
+                className="w-full h-10 px-3 rounded-2xl bg-[#0E111B] border border-[#2B324B] font-mono text-xs sm:text-sm text-slate-100"
+              />
+            </div>
+
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                 Low Stock Alert Min
@@ -1021,8 +1215,11 @@ export default function ProductsClient({
                 className="rounded-2xl bg-[#0E111B] border-[#2B324B] font-mono text-slate-100"
               />
             </div>
+          </div>
 
-            {!editingProduct && (
+          {/* Opening Stock (New Product only) */}
+          {!editingProduct && (
+            <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                   Opening Stock (လက်ကျန်အဖွင့်)
@@ -1035,15 +1232,15 @@ export default function ProductsClient({
                   className="rounded-2xl bg-[#0E111B] border-[#2B324B] font-mono text-slate-100"
                 />
               </div>
-            )}
-          </div>
 
-          {!editingProduct && Number(pOpeningStock) > 0 && (
-            <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Opening Stock Date
-              </label>
-              <DatePicker value={pOpeningDate} onChange={setPOpeningDate} />
+              {Number(pOpeningStock) > 0 && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                    Opening Stock Date
+                  </label>
+                  <DatePicker value={pOpeningDate} onChange={setPOpeningDate} />
+                </div>
+              )}
             </div>
           )}
 
@@ -1141,7 +1338,6 @@ export default function ProductsClient({
               </div>
             </div>
 
-            {/* Costing Method Selector & Live WAC Calculator */}
             {selectedStockInProduct && parsedSiQty > 0 && (
               <div className="p-3.5 rounded-2xl bg-[#0E111B] border border-[#2B324B] space-y-3 text-xs">
                 <div className="flex items-center gap-1.5 text-slate-300 font-semibold">
@@ -1362,7 +1558,7 @@ export default function ProductsClient({
                 ၁။ နမူနာ Excel Template ရယူပါ
               </p>
               <p className="text-slate-400 mt-0.5">
-                Column ခေါင်းစဉ်များ မမှားစေရန် Template ကို အရင်ဒေါင်းပါ
+                Barcode၊ လက်ကားဈေး၊ Expiry Date များပါ တစ်ခါတည်း ဖြည့်နိုင်ပါသည်
               </p>
             </div>
             <button

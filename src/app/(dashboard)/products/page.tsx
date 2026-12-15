@@ -27,9 +27,12 @@ export default async function ProductsPage() {
       include: { category: { select: { id: true, name: true } } },
     }),
     prisma.productCategory.findMany({
-      where: { isActive: true },
+      where: {
+        isActive: true,
+        OR: [{ userId: null }, { userId: user.id }],
+      },
       orderBy: { name: "asc" },
-      select: { id: true, name: true },
+      select: { id: true, name: true, userId: true },
     }),
     prisma.supplier.findMany({
       where: { userId: user.id, isArchived: false },
@@ -90,15 +93,24 @@ export default async function ProductsPage() {
       name: p.name,
       categoryId: p.categoryId,
       categoryName: p.category?.name ?? null,
+      barcode: p.barcode,
       unit: p.unit || "pcs",
       defaultCostPrice: p.defaultCostPrice,
       defaultSellPrice: p.defaultSellPrice,
+      wholesalePrice: p.wholesalePrice,
+      expiryDate: p.expiryDate,
       minStock: p.minStock,
       isArchived: p.isArchived,
       currentStock,
       stockValue: Math.max(0, currentStock) * p.defaultCostPrice,
     };
   });
+
+  const categoryOptions = categories.map((c) => ({
+    id: c.id,
+    name: c.name,
+    isOwn: c.userId === user.id,
+  }));
 
   const movements: StockMovementRow[] = [
     ...recentStockIns.map((si) => ({
@@ -139,7 +151,7 @@ export default async function ProductsPage() {
   return (
     <ProductsClient
       products={productRows}
-      categories={categories}
+      categories={categoryOptions}
       suppliers={suppliers}
       movements={movements}
       todayISO={getTodayYangonISO()}

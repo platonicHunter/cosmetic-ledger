@@ -9,6 +9,7 @@ import { useLanguage } from "@/lib/i18n";
 import {
   Sparkles,
   LayoutDashboard,
+  ScanBarcode,
   ShoppingBag,
   Package,
   Truck,
@@ -90,6 +91,7 @@ export default function AppShell({ user, children }: Props) {
         ]
       : [
           { href: "/", label: t.navDashboard, icon: LayoutDashboard },
+          { href: "/pos", label: t.navPos, icon: ScanBarcode },
           { href: "/sales", label: t.navSales, icon: ShoppingBag },
           { href: "/customers", label: t.navCustomers, icon: Users },
           { href: "/products", label: t.navProducts, icon: Package },
@@ -262,6 +264,20 @@ export default function AppShell({ user, children }: Props) {
 
             {user.role === "USER" && (
               <>
+                <Link
+                  href="/suppliers"
+                  className={`px-1.5 py-1 rounded-xl border flex flex-col items-center justify-center transition-colors ${
+                    pathname.startsWith("/suppliers")
+                      ? "bg-rose-500/20 text-rose-300 border-rose-500/45"
+                      : "bg-[#171B2B] text-slate-300 hover:text-white border-[#2C334D]"
+                  }`}
+                >
+                  <Truck className="w-3.5 h-3.5" />
+                  <span className="text-[9px] font-semibold leading-tight mt-0.5">
+                    Sup
+                  </span>
+                </Link>
+
                 <Link
                   href="/cashbook"
                   className={`px-1.5 py-1 rounded-xl border flex flex-col items-center justify-center transition-colors ${
