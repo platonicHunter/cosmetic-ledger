@@ -84,13 +84,13 @@ export default function LoginPage() {
 
           {/* Brand Header */}
           <div className="text-center mb-8 animate-fade-up delay-75">
-            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-linear-to-br from-rose-500 via-pink-600 to-indigo-700 text-white border border-rose-400/30 shadow-lg shadow-rose-950/60 transition-transform duration-300 hover:scale-105">
-              <img
-                src="/favicon-96x96.png"
-                alt="Ledger Book Logo"
-                className="h-9 w-9 object-contain"
-              />
-            </div>
+            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center overflow-hidden rounded-2xl bg-linear-to-br from-rose-500 via-pink-600 to-indigo-700 text-white border border-rose-400/30 shadow-lg shadow-rose-950/60 transition-transform duration-300 hover:scale-105">
+  <img
+    src="/favicon-96x96.png"
+    alt="Ledger Book"
+    className="h-full w-full object-cover"
+  />
+</div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-100">
               Ledger Book
             </h1>
