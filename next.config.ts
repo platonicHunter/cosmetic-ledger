@@ -5,7 +5,7 @@ const nextConfig: NextConfig = {
   partialPrefetching: false,
   experimental: {
     staleTimes: {
-      dynamic: 30,
+      dynamic: 0,
       static: 180,
     },
   },

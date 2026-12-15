@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { assertDateUnlocked } from "@/lib/period-lock";
 
 async function requireUser() {
   const user = await getCurrentUser();
@@ -50,17 +51,26 @@ export async function createCashbookEntryAction(
     return { error: "Select source wallet/cash account" };
   }
 
-  await prisma.cashbookEntry.create({
-    data: {
-      userId: user.id,
-      date,
-      type,
-      fromMethod: type === "CAPITAL_IN" ? null : (fromMethod ?? null),
-      toMethod: type === "OWNER_DRAWING" ? null : (toMethod ?? null),
-      amount,
-      note: note || null,
-    },
-  });
+  try {
+    await assertDateUnlocked(user.id, date);
+
+    await prisma.cashbookEntry.create({
+      data: {
+        userId: user.id,
+        date,
+        type,
+        fromMethod: type === "CAPITAL_IN" ? null : (fromMethod ?? null),
+        toMethod: type === "OWNER_DRAWING" ? null : (toMethod ?? null),
+        amount,
+        note: note || null,
+      },
+    });
+  } catch (err) {
+    return {
+      error:
+        err instanceof Error ? err.message : "Failed to save cashbook entry",
+    };
+  }
 
   revalidatePath("/cashbook");
   revalidatePath("/");
@@ -74,10 +84,19 @@ export async function deleteCashbookEntryAction(entryId: string) {
   });
   if (!entry) return { error: "Cashbook entry not found" };
 
-  await prisma.cashbookEntry.update({
-    where: { id: entryId },
-    data: { deletedAt: new Date() },
-  });
+  try {
+    await assertDateUnlocked(user.id, entry.date);
+
+    await prisma.cashbookEntry.update({
+      where: { id: entryId },
+      data: { deletedAt: new Date() },
+    });
+  } catch (err) {
+    return {
+      error:
+        err instanceof Error ? err.message : "Failed to void cashbook entry",
+    };
+  }
 
   revalidatePath("/cashbook");
   revalidatePath("/");

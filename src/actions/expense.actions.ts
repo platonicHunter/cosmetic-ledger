@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { assertDateUnlocked } from "@/lib/period-lock";
 
 async function requireUser() {
   const user = await getCurrentUser();
@@ -19,25 +20,36 @@ const expenseSchema = z.object({
   note: z.string().trim().optional(),
 });
 
-export async function createExpenseAction(input: z.infer<typeof expenseSchema>) {
+export async function createExpenseAction(
+  input: z.infer<typeof expenseSchema>,
+) {
   const user = await requireUser();
   const parsed = expenseSchema.safeParse(input);
   if (!parsed.success) {
     return { error: parsed.error.issues[0].message };
   }
 
-  await prisma.expense.create({
-    data: {
-      userId: user.id,
-      date: parsed.data.date,
-      title: parsed.data.title,
-      amount: parsed.data.amount,
-      paymentMethod: parsed.data.paymentMethod,
-      note: parsed.data.note || null,
-    },
-  });
+  try {
+    await assertDateUnlocked(user.id, parsed.data.date);
+
+    await prisma.expense.create({
+      data: {
+        userId: user.id,
+        date: parsed.data.date,
+        title: parsed.data.title,
+        amount: parsed.data.amount,
+        paymentMethod: parsed.data.paymentMethod,
+        note: parsed.data.note || null,
+      },
+    });
+  } catch (err) {
+    return {
+      error: err instanceof Error ? err.message : "Failed to record expense",
+    };
+  }
 
   revalidatePath("/expenses");
+  revalidatePath("/cashbook");
   revalidatePath("/");
   return { success: true };
 }
@@ -49,12 +61,21 @@ export async function deleteExpenseAction(expenseId: string) {
   });
   if (!expense) return { error: "Expense record not found" };
 
-  await prisma.expense.update({
-    where: { id: expenseId },
-    data: { deletedAt: new Date() },
-  });
+  try {
+    await assertDateUnlocked(user.id, expense.date);
+
+    await prisma.expense.update({
+      where: { id: expenseId },
+      data: { deletedAt: new Date() },
+    });
+  } catch (err) {
+    return {
+      error: err instanceof Error ? err.message : "Failed to delete expense",
+    };
+  }
 
   revalidatePath("/expenses");
+  revalidatePath("/cashbook");
   revalidatePath("/");
   return { success: true };
 }

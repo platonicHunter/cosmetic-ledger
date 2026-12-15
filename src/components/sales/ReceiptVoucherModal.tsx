@@ -101,6 +101,7 @@ export default function ReceiptVoucherModal({
 
   async function captureVoucherDataUrl(): Promise<string> {
     if (!receiptRef.current) throw new Error("Receipt element not ready");
+    const { toPng } = await import("html-to-image");
     return toPng(receiptRef.current, {
       cacheBust: true,
       pixelRatio: 2,

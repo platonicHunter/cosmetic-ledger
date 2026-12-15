@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { assertDateUnlocked } from "@/lib/period-lock";
 
 async function requireUser() {
   const user = await getCurrentUser();
@@ -18,7 +19,9 @@ const supplierSchema = z.object({
   note: z.string().trim().optional(),
 });
 
-export async function createSupplierAction(input: z.infer<typeof supplierSchema>) {
+export async function createSupplierAction(
+  input: z.infer<typeof supplierSchema>,
+) {
   const user = await requireUser();
   const parsed = supplierSchema.safeParse(input);
   if (!parsed.success) {
@@ -49,7 +52,7 @@ export async function createSupplierAction(input: z.infer<typeof supplierSchema>
 
 export async function updateSupplierAction(
   supplierId: string,
-  input: z.infer<typeof supplierSchema>
+  input: z.infer<typeof supplierSchema>,
 ) {
   const user = await requireUser();
   const parsed = supplierSchema.safeParse(input);
@@ -113,7 +116,7 @@ const supplierPaymentSchema = z.object({
 });
 
 export async function createSupplierPaymentAction(
-  input: z.infer<typeof supplierPaymentSchema>
+  input: z.infer<typeof supplierPaymentSchema>,
 ) {
   const user = await requireUser();
   const parsed = supplierPaymentSchema.safeParse(input);
@@ -126,19 +129,31 @@ export async function createSupplierPaymentAction(
   });
   if (!supplier) return { error: "Supplier not found" };
 
-  await prisma.supplierPayment.create({
-    data: {
-      userId: user.id,
-      supplierId: supplier.id,
-      date: parsed.data.date,
-      amount: parsed.data.amount,
-      paymentMethod: parsed.data.paymentMethod,
-      note: parsed.data.note || null,
-    },
-  });
+  try {
+    await assertDateUnlocked(user.id, parsed.data.date);
+
+    await prisma.supplierPayment.create({
+      data: {
+        userId: user.id,
+        supplierId: supplier.id,
+        date: parsed.data.date,
+        amount: parsed.data.amount,
+        paymentMethod: parsed.data.paymentMethod,
+        note: parsed.data.note || null,
+      },
+    });
+  } catch (err) {
+    return {
+      error:
+        err instanceof Error
+          ? err.message
+          : "Failed to record supplier payment",
+    };
+  }
 
   revalidatePath("/suppliers");
   revalidatePath(`/suppliers/${supplier.id}`);
+  revalidatePath("/cashbook");
   revalidatePath("/");
   return { success: true };
 }
@@ -150,12 +165,22 @@ export async function deleteSupplierPaymentAction(paymentId: string) {
   });
   if (!payment) return { error: "Payment record not found" };
 
-  await prisma.supplierPayment.update({
-    where: { id: paymentId },
-    data: { deletedAt: new Date() },
-  });
+  try {
+    await assertDateUnlocked(user.id, payment.date);
+
+    await prisma.supplierPayment.update({
+      where: { id: paymentId },
+      data: { deletedAt: new Date() },
+    });
+  } catch (err) {
+    return {
+      error:
+        err instanceof Error ? err.message : "Failed to void supplier payment",
+    };
+  }
 
   revalidatePath("/suppliers");
   revalidatePath(`/suppliers/${payment.supplierId}`);
+  revalidatePath("/cashbook");
   return { success: true };
 }

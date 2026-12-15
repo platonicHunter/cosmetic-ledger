@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { assertDateUnlocked } from "@/lib/period-lock";
 
 async function requireUser() {
   const user = await getCurrentUser();
@@ -130,108 +131,116 @@ export async function createCustomerPaymentAction(
   });
   if (!customer) return { error: "Customer not found" };
 
-  await prisma.$transaction(async (tx) => {
-    let remaining = parsed.data.amount;
+  try {
+    await assertDateUnlocked(user.id, parsed.data.date);
 
-    // 1. Settle any remaining opening balance first
-    if (customer.openingBalance > 0) {
-      const unlinkedPaidAgg = await tx.customerPayment.aggregate({
-        where: {
-          userId: user.id,
-          customerId: customer.id,
-          orderId: null,
-          deletedAt: null,
-        },
-        _sum: { amount: true },
-      });
-      const alreadyPaidOpening = unlinkedPaidAgg._sum.amount ?? 0;
-      const openingDue = Math.max(
-        0,
-        customer.openingBalance - alreadyPaidOpening,
-      );
+    await prisma.$transaction(async (tx) => {
+      let remaining = parsed.data.amount;
 
-      if (openingDue > 0 && remaining > 0) {
-        const allocOpening = Math.min(remaining, openingDue);
+      if (customer.openingBalance > 0) {
+        const unlinkedPaidAgg = await tx.customerPayment.aggregate({
+          where: {
+            userId: user.id,
+            customerId: customer.id,
+            orderId: null,
+            deletedAt: null,
+          },
+          _sum: { amount: true },
+        });
+        const alreadyPaidOpening = unlinkedPaidAgg._sum.amount ?? 0;
+        const openingDue = Math.max(
+          0,
+          customer.openingBalance - alreadyPaidOpening,
+        );
+
+        if (openingDue > 0 && remaining > 0) {
+          const allocOpening = Math.min(remaining, openingDue);
+          await tx.customerPayment.create({
+            data: {
+              userId: user.id,
+              customerId: customer.id,
+              orderId: null,
+              date: parsed.data.date,
+              amount: allocOpening,
+              paymentMethod: parsed.data.paymentMethod,
+              note: parsed.data.note || "Opening balance payment",
+            },
+          });
+          remaining -= allocOpening;
+        }
+      }
+
+      if (remaining > 0) {
+        const openOrders = await tx.order.findMany({
+          where: {
+            userId: user.id,
+            customerId: customer.id,
+            deletedAt: null,
+            status: { in: ["UNPAID", "PARTIAL"] },
+          },
+          orderBy: [{ orderDate: "asc" }, { createdAt: "asc" }],
+        });
+
+        for (const ord of openOrders) {
+          if (remaining <= 0) break;
+          const orderDue = Math.max(0, ord.totalAmount - ord.paidAmount);
+          if (orderDue <= 0) continue;
+
+          const alloc = Math.min(remaining, orderDue);
+          const newPaid = ord.paidAmount + alloc;
+          const newStatus: "PAID" | "PARTIAL" =
+            newPaid >= ord.totalAmount ? "PAID" : "PARTIAL";
+
+          await tx.customerPayment.create({
+            data: {
+              userId: user.id,
+              customerId: customer.id,
+              orderId: ord.id,
+              date: parsed.data.date,
+              amount: alloc,
+              paymentMethod: parsed.data.paymentMethod,
+              note:
+                parsed.data.note ||
+                `Credit settlement (#${ord.id.slice(-6).toUpperCase()})`,
+            },
+          });
+
+          await tx.order.update({
+            where: { id: ord.id },
+            data: {
+              paidAmount: newPaid,
+              status: newStatus,
+              paymentMethod: ord.paymentMethod ?? parsed.data.paymentMethod,
+              paidDate: parsed.data.date,
+            },
+          });
+
+          remaining -= alloc;
+        }
+      }
+
+      if (remaining > 0) {
         await tx.customerPayment.create({
           data: {
             userId: user.id,
             customerId: customer.id,
             orderId: null,
             date: parsed.data.date,
-            amount: allocOpening,
+            amount: remaining,
             paymentMethod: parsed.data.paymentMethod,
-            note: parsed.data.note || "Opening balance payment",
+            note: parsed.data.note || null,
           },
         });
-        remaining -= allocOpening;
       }
-    }
-
-    // 2. Automatically allocate remaining payment to oldest UNPAID / PARTIAL orders
-    if (remaining > 0) {
-      const openOrders = await tx.order.findMany({
-        where: {
-          userId: user.id,
-          customerId: customer.id,
-          deletedAt: null,
-          status: { in: ["UNPAID", "PARTIAL"] },
-        },
-        orderBy: [{ orderDate: "asc" }, { createdAt: "asc" }],
-      });
-
-      for (const ord of openOrders) {
-        if (remaining <= 0) break;
-        const orderDue = Math.max(0, ord.totalAmount - ord.paidAmount);
-        if (orderDue <= 0) continue;
-
-        const alloc = Math.min(remaining, orderDue);
-        const newPaid = ord.paidAmount + alloc;
-        const newStatus: "PAID" | "PARTIAL" =
-          newPaid >= ord.totalAmount ? "PAID" : "PARTIAL";
-
-        await tx.customerPayment.create({
-          data: {
-            userId: user.id,
-            customerId: customer.id,
-            orderId: ord.id,
-            date: parsed.data.date,
-            amount: alloc,
-            paymentMethod: parsed.data.paymentMethod,
-            note:
-              parsed.data.note ||
-              `Credit settlement (#${ord.id.slice(-6).toUpperCase()})`,
-          },
-        });
-
-        await tx.order.update({
-          where: { id: ord.id },
-          data: {
-            paidAmount: newPaid,
-            status: newStatus,
-            paymentMethod: ord.paymentMethod ?? parsed.data.paymentMethod,
-            paidDate: parsed.data.date,
-          },
-        });
-
-        remaining -= alloc;
-      }
-    }
-
-    // 3. Record any excess amount as unlinked credit payment
-    if (remaining > 0) {
-      await tx.customerPayment.create({
-        data: {
-          userId: user.id,
-          customerId: customer.id,
-          orderId: null,
-          date: parsed.data.date,
-          amount: remaining,
-          paymentMethod: parsed.data.paymentMethod,
-          note: parsed.data.note || null,
-        },
-      });
-    }
-  });
+    });
+  } catch (err) {
+    return {
+      error:
+        err instanceof Error
+          ? err.message
+          : "Failed to record customer payment",
+    };
+  }
 
   revalidatePath("/customers");
   revalidatePath(`/customers/${customer.id}`);
@@ -248,37 +257,49 @@ export async function deleteCustomerPaymentAction(paymentId: string) {
   });
   if (!payment) return { error: "Payment record not found" };
 
-  await prisma.$transaction(async (tx) => {
-    await tx.customerPayment.update({
-      where: { id: paymentId },
-      data: { deletedAt: new Date() },
-    });
+  try {
+    await assertDateUnlocked(user.id, payment.date);
 
-    if (payment.orderId) {
-      const order = await tx.order.findFirst({
-        where: { id: payment.orderId, userId: user.id, deletedAt: null },
-        include: {
-          payments: { where: { deletedAt: null }, select: { amount: true } },
-        },
+    await prisma.$transaction(async (tx) => {
+      await tx.customerPayment.update({
+        where: { id: paymentId },
+        data: { deletedAt: new Date() },
       });
-      if (order) {
-        const remainingPaid = order.payments.reduce((s, p) => s + p.amount, 0);
-        const status: "PAID" | "PARTIAL" | "UNPAID" =
-          remainingPaid >= order.totalAmount
-            ? "PAID"
-            : remainingPaid > 0
-              ? "PARTIAL"
-              : "UNPAID";
-        await tx.order.update({
-          where: { id: order.id },
-          data: {
-            paidAmount: remainingPaid,
-            status,
+
+      if (payment.orderId) {
+        const order = await tx.order.findFirst({
+          where: { id: payment.orderId, userId: user.id, deletedAt: null },
+          include: {
+            payments: { where: { deletedAt: null }, select: { amount: true } },
           },
         });
+        if (order) {
+          const remainingPaid = order.payments.reduce(
+            (s, p) => s + p.amount,
+            0,
+          );
+          const status: "PAID" | "PARTIAL" | "UNPAID" =
+            remainingPaid >= order.totalAmount
+              ? "PAID"
+              : remainingPaid > 0
+                ? "PARTIAL"
+                : "UNPAID";
+          await tx.order.update({
+            where: { id: order.id },
+            data: {
+              paidAmount: remainingPaid,
+              status,
+            },
+          });
+        }
       }
-    }
-  });
+    });
+  } catch (err) {
+    return {
+      error:
+        err instanceof Error ? err.message : "Failed to void customer payment",
+    };
+  }
 
   revalidatePath("/customers");
   revalidatePath(`/customers/${payment.customerId}`);

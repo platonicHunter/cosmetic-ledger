@@ -16,6 +16,12 @@ export default async function CashbookPage() {
   const todayISO = getTodayYangonISO();
 
   const [
+    custPaySums,
+    legacyOrderSums,
+    supPaySums,
+    expenseSums,
+    cashbookInSums,
+    cashbookOutSums,
     customerPayments,
     legacyOrders,
     supplierPayments,
@@ -23,10 +29,60 @@ export default async function CashbookPage() {
     cashbookEntries,
     closingPreview,
   ] = await Promise.all([
+    // 1. DB-level Aggregations for Wallet Balances
+    prisma.customerPayment.groupBy({
+      by: ["paymentMethod"],
+      where: { userId: user.id, deletedAt: null },
+      _sum: { amount: true },
+    }),
+    prisma.order.groupBy({
+      by: ["paymentMethod"],
+      where: {
+        userId: user.id,
+        deletedAt: null,
+        paidAmount: { gt: 0 },
+        paymentMethod: { not: null },
+        payments: { none: { deletedAt: null } },
+      },
+      _sum: { paidAmount: true },
+    }),
+    prisma.supplierPayment.groupBy({
+      by: ["paymentMethod"],
+      where: { userId: user.id, deletedAt: null },
+      _sum: { amount: true },
+    }),
+    prisma.expense.groupBy({
+      by: ["paymentMethod"],
+      where: { userId: user.id, deletedAt: null },
+      _sum: { amount: true },
+    }),
+    prisma.cashbookEntry.groupBy({
+      by: ["toMethod"],
+      where: {
+        userId: user.id,
+        deletedAt: null,
+        type: { in: ["CAPITAL_IN", "TRANSFER"] },
+        toMethod: { not: null },
+      },
+      _sum: { amount: true },
+    }),
+    prisma.cashbookEntry.groupBy({
+      by: ["fromMethod"],
+      where: {
+        userId: user.id,
+        deletedAt: null,
+        type: { in: ["OWNER_DRAWING", "TRANSFER"] },
+        fromMethod: { not: null },
+      },
+      _sum: { amount: true },
+    }),
+
+    // 2. Recent Ledger Rows (Bounded to 120 per table for fast rendering)
     prisma.customerPayment.findMany({
       where: { userId: user.id, deletedAt: null },
       include: { customer: { select: { name: true } } },
       orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+      take: 120,
     }),
     prisma.order.findMany({
       where: {
@@ -38,19 +94,23 @@ export default async function CashbookPage() {
       },
       include: { customer: { select: { name: true } } },
       orderBy: [{ orderDate: "desc" }, { createdAt: "desc" }],
+      take: 120,
     }),
     prisma.supplierPayment.findMany({
       where: { userId: user.id, deletedAt: null },
       include: { supplier: { select: { name: true } } },
       orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+      take: 120,
     }),
     prisma.expense.findMany({
       where: { userId: user.id, deletedAt: null },
       orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+      take: 120,
     }),
     prisma.cashbookEntry.findMany({
       where: { userId: user.id, deletedAt: null },
       orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+      take: 120,
     }),
     getDailyClosingPreviewAction(todayISO),
   ]);
@@ -63,11 +123,39 @@ export default async function CashbookPage() {
     outTotals.set(pm.value, 0);
   }
 
+  for (const row of custPaySums) {
+    const m = row.paymentMethod as PaymentMethodValue;
+    inTotals.set(m, (inTotals.get(m) ?? 0) + (row._sum.amount ?? 0));
+  }
+  for (const row of legacyOrderSums) {
+    if (!row.paymentMethod) continue;
+    const m = row.paymentMethod as PaymentMethodValue;
+    inTotals.set(m, (inTotals.get(m) ?? 0) + (row._sum.paidAmount ?? 0));
+  }
+  for (const row of cashbookInSums) {
+    if (!row.toMethod) continue;
+    const m = row.toMethod as PaymentMethodValue;
+    inTotals.set(m, (inTotals.get(m) ?? 0) + (row._sum.amount ?? 0));
+  }
+
+  for (const row of supPaySums) {
+    const m = row.paymentMethod as PaymentMethodValue;
+    outTotals.set(m, (outTotals.get(m) ?? 0) + (row._sum.amount ?? 0));
+  }
+  for (const row of expenseSums) {
+    const m = row.paymentMethod as PaymentMethodValue;
+    outTotals.set(m, (outTotals.get(m) ?? 0) + (row._sum.amount ?? 0));
+  }
+  for (const row of cashbookOutSums) {
+    if (!row.fromMethod) continue;
+    const m = row.fromMethod as PaymentMethodValue;
+    outTotals.set(m, (outTotals.get(m) ?? 0) + (row._sum.amount ?? 0));
+  }
+
   const rows: CashbookLedgerRow[] = [];
 
   for (const cp of customerPayments) {
     const m = cp.paymentMethod as PaymentMethodValue;
-    inTotals.set(m, (inTotals.get(m) ?? 0) + cp.amount);
     rows.push({
       id: `cp-${cp.id}`,
       rawId: cp.id,
@@ -86,7 +174,6 @@ export default async function CashbookPage() {
   for (const ord of legacyOrders) {
     if (!ord.paymentMethod) continue;
     const m = ord.paymentMethod as PaymentMethodValue;
-    inTotals.set(m, (inTotals.get(m) ?? 0) + ord.paidAmount);
     rows.push({
       id: `ord-${ord.id}`,
       rawId: ord.id,
@@ -104,7 +191,6 @@ export default async function CashbookPage() {
 
   for (const sp of supplierPayments) {
     const m = sp.paymentMethod as PaymentMethodValue;
-    outTotals.set(m, (outTotals.get(m) ?? 0) + sp.amount);
     rows.push({
       id: `sp-${sp.id}`,
       rawId: sp.id,
@@ -122,7 +208,6 @@ export default async function CashbookPage() {
 
   for (const ex of expenses) {
     const m = ex.paymentMethod as PaymentMethodValue;
-    outTotals.set(m, (outTotals.get(m) ?? 0) + ex.amount);
     rows.push({
       id: `ex-${ex.id}`,
       rawId: ex.id,
@@ -141,15 +226,6 @@ export default async function CashbookPage() {
   for (const cb of cashbookEntries) {
     const fromM = (cb.fromMethod as PaymentMethodValue | null) ?? null;
     const toM = (cb.toMethod as PaymentMethodValue | null) ?? null;
-
-    if (cb.type === "CAPITAL_IN" && toM) {
-      inTotals.set(toM, (inTotals.get(toM) ?? 0) + cb.amount);
-    } else if (cb.type === "OWNER_DRAWING" && fromM) {
-      outTotals.set(fromM, (outTotals.get(fromM) ?? 0) + cb.amount);
-    } else if (cb.type === "TRANSFER") {
-      if (fromM) outTotals.set(fromM, (outTotals.get(fromM) ?? 0) + cb.amount);
-      if (toM) inTotals.set(toM, (inTotals.get(toM) ?? 0) + cb.amount);
-    }
 
     rows.push({
       id: `cb-${cb.id}`,
@@ -193,7 +269,7 @@ export default async function CashbookPage() {
   return (
     <CashbookClient
       wallets={wallets}
-      entries={rows}
+      entries={rows.slice(0, 150)}
       todayISO={todayISO}
       initialClosingPreview={closingPreview}
     />
