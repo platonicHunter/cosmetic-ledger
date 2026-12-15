@@ -82,6 +82,7 @@ export default async function PosPage() {
     defaultCostPrice: p.defaultCostPrice,
     defaultSellPrice: p.defaultSellPrice,
     wholesalePrice: p.wholesalePrice,
+    wholesaleMinQty: p.wholesaleMinQty,
     currentStock:
       (inMap.get(p.id) ?? 0) +
       (adjMap.get(p.id) ?? 0) -

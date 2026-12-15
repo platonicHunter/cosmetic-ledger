@@ -1,6 +1,13 @@
 "use client";
 
-import { useState, useTransition, useCallback, useRef } from "react";
+import {
+  useState,
+  useTransition,
+  useCallback,
+  useRef,
+  useEffect,
+  useSyncExternalStore,
+} from "react";
 import { toast } from "sonner";
 import { createSaleAction } from "@/actions/order.actions";
 import { useLanguage } from "@/lib/i18n";
@@ -29,6 +36,11 @@ import {
   Receipt,
   Sparkles,
   Tag,
+  PauseCircle,
+  Play,
+  Clock,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 
 export type PosProductItem = {
@@ -41,6 +53,7 @@ export type PosProductItem = {
   defaultCostPrice: number;
   defaultSellPrice: number;
   wholesalePrice: number | null;
+  wholesaleMinQty: number | null;
   currentStock: number;
 };
 
@@ -55,7 +68,136 @@ type PosCartItem = {
   unitPrice: number;
   unitCost: number;
   maxStock: number;
+  manualPriceOverride?: boolean;
 };
+
+type ParkedCart = {
+  id: string;
+  label: string;
+  parkedAt: string;
+  priceTier: "RETAIL" | "WHOLESALE";
+  customerId: string;
+  newCustomerName: string;
+  discount: string;
+  deliveryFee: string;
+  note: string;
+  items: PosCartItem[];
+};
+
+// ============================================================================
+// PARKED CARTS LOCAL STORAGE STORE (SSR-SAFE)
+// ============================================================================
+
+const PARKED_STORAGE_KEY = "cosmetics_pos_parked_carts_v1";
+const EMPTY_PARKED: ParkedCart[] = [];
+const parkedListeners = new Set<() => void>();
+let cachedParkedRaw: string | null = null;
+let cachedParkedParsed: ParkedCart[] = EMPTY_PARKED;
+
+function subscribeParked(cb: () => void) {
+  parkedListeners.add(cb);
+  return () => parkedListeners.delete(cb);
+}
+
+function getParkedSnapshot(): ParkedCart[] {
+  if (typeof window === "undefined") return EMPTY_PARKED;
+  try {
+    const raw = window.localStorage.getItem(PARKED_STORAGE_KEY);
+    if (raw === cachedParkedRaw) return cachedParkedParsed;
+    cachedParkedRaw = raw;
+    if (!raw) {
+      cachedParkedParsed = EMPTY_PARKED;
+      return EMPTY_PARKED;
+    }
+    const parsed = JSON.parse(raw);
+    cachedParkedParsed = Array.isArray(parsed) ? parsed : EMPTY_PARKED;
+    return cachedParkedParsed;
+  } catch {
+    return EMPTY_PARKED;
+  }
+}
+
+function getParkedServerSnapshot(): ParkedCart[] {
+  return EMPTY_PARKED;
+}
+
+function writeParkedCarts(next: ParkedCart[]) {
+  if (typeof window === "undefined") return;
+  try {
+    const raw = JSON.stringify(next);
+    window.localStorage.setItem(PARKED_STORAGE_KEY, raw);
+    cachedParkedRaw = raw;
+    cachedParkedParsed = next;
+    parkedListeners.forEach((fn) => fn());
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+// ============================================================================
+// WEB AUDIO API SCANNER BEEP
+// ============================================================================
+
+function playScanBeep(kind: "success" | "error") {
+  if (typeof window === "undefined") return;
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtx) return;
+
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    const now = ctx.currentTime;
+    if (kind === "success") {
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(1046.5, now); // C6 crisp POS beep
+      gain.gain.setValueAtTime(0.14, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+      osc.start(now);
+      osc.stop(now + 0.095);
+    } else {
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(220, now);
+      gain.gain.setValueAtTime(0.14, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      osc.start(now);
+      osc.stop(now + 0.19);
+    }
+
+    osc.onended = () => {
+      ctx.close().catch(() => {});
+    };
+  } catch {
+    // Ignore browsers blocking audio before interaction
+  }
+}
+
+function resolveUnitPriceForQty(
+  prod: PosProductItem,
+  qty: number,
+  tier: "RETAIL" | "WHOLESALE",
+): { price: number; isAutoWholesale: boolean } {
+  if (tier === "WHOLESALE" && prod.wholesalePrice !== null) {
+    return { price: prod.wholesalePrice, isAutoWholesale: false };
+  }
+  if (
+    tier === "RETAIL" &&
+    prod.wholesalePrice !== null &&
+    prod.wholesaleMinQty !== null &&
+    prod.wholesaleMinQty > 0 &&
+    qty >= prod.wholesaleMinQty
+  ) {
+    return { price: prod.wholesalePrice, isAutoWholesale: true };
+  }
+  return { price: prod.defaultSellPrice, isAutoWholesale: false };
+}
 
 export default function PosClient({
   products,
@@ -77,6 +219,15 @@ export default function PosClient({
   const [categoryFilter, setCategoryFilter] = useState("ALL");
   const [priceTier, setPriceTier] = useState<"RETAIL" | "WHOLESALE">("RETAIL");
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+
+  // Parked / Held Carts
+  const parkedCarts = useSyncExternalStore(
+    subscribeParked,
+    getParkedSnapshot,
+    getParkedServerSnapshot,
+  );
+  const [parkedDrawerOpen, setParkedDrawerOpen] = useState(false);
 
   // Cart & Checkout State
   const [cart, setCart] = useState<PosCartItem[]>([]);
@@ -104,15 +255,12 @@ export default function PosClient({
   const productMap = new Map(products.map((p) => [p.id, p]));
   const cartQtyMap = new Map(cart.map((c) => [c.productId, c.quantity]));
 
-  function resolveTierPrice(
-    prod: PosProductItem,
-    tier: "RETAIL" | "WHOLESALE",
-  ): number {
-    if (tier === "WHOLESALE" && prod.wholesalePrice !== null) {
-      return prod.wholesalePrice;
-    }
-    return prod.defaultSellPrice;
-  }
+  const triggerBeep = useCallback(
+    (kind: "success" | "error") => {
+      if (soundEnabled) playScanBeep(kind);
+    },
+    [soundEnabled],
+  );
 
   function handleSwitchPriceTier(nextTier: "RETAIL" | "WHOLESALE") {
     setPriceTier(nextTier);
@@ -120,45 +268,77 @@ export default function PosClient({
       prev.map((item) => {
         const prod = productMap.get(item.productId);
         if (!prod) return item;
+        const { price } = resolveUnitPriceForQty(prod, item.quantity, nextTier);
         return {
           ...item,
-          unitPrice: resolveTierPrice(prod, nextTier),
+          unitPrice: price,
+          manualPriceOverride: false,
         };
       }),
     );
   }
 
   const addProductToCart = useCallback(
-    (prod: PosProductItem) => {
+    (prod: PosProductItem, viaBarcode = false): boolean => {
       if (prod.currentStock <= 0) {
+        if (viaBarcode) triggerBeep("error");
         toast.error(
           isMy
             ? `"${prod.name}" တွင် လက်ကျန် Stock မရှိတော့ပါ (0 ${prod.unit})`
             : `"${prod.name}" is out of stock (0 ${prod.unit})`,
         );
-        return;
+        return false;
+      }
+
+      const existing = cart.find((c) => c.productId === prod.id);
+      if (existing && existing.quantity + 1 > prod.currentStock) {
+        if (viaBarcode) triggerBeep("error");
+        toast.warning(
+          isMy
+            ? `"${prod.name}" လက်ကျန် ${prod.currentStock} ${prod.unit} သာရှိပါသည်`
+            : `Only ${prod.currentStock} ${prod.unit} of "${prod.name}" available`,
+        );
+        return false;
+      }
+
+      const nextQty = existing ? existing.quantity + 1 : 1;
+      const { price, isAutoWholesale } = resolveUnitPriceForQty(
+        prod,
+        nextQty,
+        priceTier,
+      );
+
+      // Notify once when crossing into auto-wholesale tier
+      if (
+        isAutoWholesale &&
+        prod.wholesaleMinQty &&
+        nextQty === prod.wholesaleMinQty &&
+        !existing?.manualPriceOverride
+      ) {
+        toast.info(
+          isMy
+            ? `🏷️ "${prod.name}" (${nextQty}+ ${prod.unit}) လက်ကားဈေး အလိုအလျောက် ပြောင်းပြီးပါပြီ`
+            : `🏷️ Auto-wholesale price applied for "${prod.name}" (${nextQty}+ ${prod.unit})`,
+        );
       }
 
       setCart((prev) => {
-        const existing = prev.find((c) => c.productId === prod.id);
-        if (existing) {
-          if (existing.quantity + 1 > prod.currentStock) {
-            toast.warning(
-              isMy
-                ? `"${prod.name}" လက်ကျန် ${prod.currentStock} ${prod.unit} သာရှိပါသည်`
-                : `Only ${prod.currentStock} ${prod.unit} of "${prod.name}" available`,
-            );
-            return prev;
-          }
+        const found = prev.find((c) => c.productId === prod.id);
+        if (found) {
+          const qty = Math.min(prod.currentStock, found.quantity + 1);
+          const resolved = resolveUnitPriceForQty(prod, qty, priceTier);
           return prev.map((c) =>
-            c.productId === prod.id ? { ...c, quantity: c.quantity + 1 } : c,
+            c.productId === prod.id
+              ? {
+                  ...c,
+                  quantity: qty,
+                  unitPrice: c.manualPriceOverride
+                    ? c.unitPrice
+                    : resolved.price,
+                }
+              : c,
           );
         }
-
-        const price =
-          priceTier === "WHOLESALE" && prod.wholesalePrice !== null
-            ? prod.wholesalePrice
-            : prod.defaultSellPrice;
 
         return [
           ...prev,
@@ -170,11 +350,15 @@ export default function PosClient({
             unitPrice: price,
             unitCost: prod.defaultCostPrice,
             maxStock: prod.currentStock,
+            manualPriceOverride: false,
           },
         ];
       });
+
+      if (viaBarcode) triggerBeep("success");
+      return true;
     },
-    [priceTier, isMy],
+    [cart, priceTier, isMy, triggerBeep],
   );
 
   const handleBarcodeMatch = useCallback(
@@ -185,6 +369,7 @@ export default function PosClient({
         (p) => p.barcode && p.barcode.trim().toLowerCase() === clean,
       );
       if (!found) {
+        triggerBeep("error");
         toast.error(
           isMy
             ? `Barcode "${rawCode}" နှင့် ကိုက်ညီသော ပစ္စည်းမတွေ့ပါ`
@@ -192,11 +377,72 @@ export default function PosClient({
         );
         return;
       }
-      addProductToCart(found);
-      toast.success(`+1 ${found.name}`);
+      const added = addProductToCart(found, true);
+      if (added) {
+        toast.success(`+1 ${found.name}`);
+      }
     },
-    [products, addProductToCart, isMy],
+    [products, addProductToCart, isMy, triggerBeep],
   );
+
+  // Global USB / Bluetooth Hardware Barcode Scanner Listener
+  useEffect(() => {
+    let buffer = "";
+    let lastKeyTime = 0;
+
+    function onGlobalKeyDown(e: KeyboardEvent) {
+      // Ignore while modals/drawers are open
+      if (
+        scannerOpen ||
+        mobileCartOpen ||
+        parkedDrawerOpen ||
+        Boolean(lastCompletedVoucher)
+      ) {
+        return;
+      }
+
+      const active = document.activeElement;
+      const isTypingField =
+        active instanceof HTMLInputElement ||
+        active instanceof HTMLTextAreaElement ||
+        active instanceof HTMLSelectElement ||
+        (active instanceof HTMLElement && active.isContentEditable);
+
+      if (isTypingField) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      const now = Date.now();
+      if (now - lastKeyTime > 85) {
+        buffer = "";
+      }
+      lastKeyTime = now;
+
+      if (e.key === "Enter") {
+        if (buffer.length >= 3) {
+          e.preventDefault();
+          const code = buffer;
+          buffer = "";
+          handleBarcodeMatch(code);
+        } else {
+          buffer = "";
+        }
+        return;
+      }
+
+      if (e.key.length === 1) {
+        buffer += e.key;
+      }
+    }
+
+    window.addEventListener("keydown", onGlobalKeyDown);
+    return () => window.removeEventListener("keydown", onGlobalKeyDown);
+  }, [
+    scannerOpen,
+    mobileCartOpen,
+    parkedDrawerOpen,
+    lastCompletedVoucher,
+    handleBarcodeMatch,
+  ]);
 
   function handleSearchKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
     if (e.key === "Enter" && search.trim()) {
@@ -206,9 +452,11 @@ export default function PosClient({
       );
       if (exactBarcode) {
         e.preventDefault();
-        addProductToCart(exactBarcode);
+        const added = addProductToCart(exactBarcode, true);
         setSearch("");
-        toast.success(`+1 ${exactBarcode.name}`);
+        if (added) {
+          toast.success(`+1 ${exactBarcode.name}`);
+        }
       }
     }
   }
@@ -218,18 +466,58 @@ export default function PosClient({
       setCart((prev) => prev.filter((c) => c.productId !== productId));
       return;
     }
+
+    const prod = productMap.get(productId);
+    const existing = cart.find((c) => c.productId === productId);
+    const clampedQty = prod ? Math.min(prod.currentStock, nextQty) : nextQty;
+
+    if (prod && nextQty > prod.currentStock) {
+      toast.warning(
+        isMy
+          ? `လက်ကျန် ${prod.currentStock} ${prod.unit} သာရှိပါသည်`
+          : `Only ${prod.currentStock} ${prod.unit} in stock`,
+      );
+    }
+
+    if (prod && existing && !existing.manualPriceOverride) {
+      const prevAuto = resolveUnitPriceForQty(
+        prod,
+        existing.quantity,
+        priceTier,
+      ).isAutoWholesale;
+      const nextAuto = resolveUnitPriceForQty(
+        prod,
+        clampedQty,
+        priceTier,
+      ).isAutoWholesale;
+
+      if (!prevAuto && nextAuto) {
+        toast.info(
+          isMy
+            ? `🏷️ "${prod.name}" လက်ကားဈေး အလိုအလျောက် ပြောင်းပြီးပါပြီ`
+            : `🏷️ Auto-wholesale price applied for "${prod.name}"`,
+        );
+      } else if (prevAuto && !nextAuto) {
+        toast.info(
+          isMy
+            ? `"${prod.name}" လက်လီဈေး ပြန်ပြောင်းထားပါသည်`
+            : `Reverted "${prod.name}" to retail price`,
+        );
+      }
+    }
+
     setCart((prev) =>
       prev.map((c) => {
         if (c.productId !== productId) return c;
-        if (nextQty > c.maxStock) {
-          toast.warning(
-            isMy
-              ? `လက်ကျန် ${c.maxStock} ${c.unit} သာရှိပါသည်`
-              : `Only ${c.maxStock} ${c.unit} in stock`,
-          );
-          return { ...c, quantity: c.maxStock };
-        }
-        return { ...c, quantity: nextQty };
+        const resolvedPrice =
+          prod && !c.manualPriceOverride
+            ? resolveUnitPriceForQty(prod, clampedQty, priceTier).price
+            : c.unitPrice;
+        return {
+          ...c,
+          quantity: clampedQty,
+          unitPrice: resolvedPrice,
+        };
       }),
     );
   }
@@ -238,9 +526,143 @@ export default function PosClient({
     setCart((prev) =>
       prev.map((c) =>
         c.productId === productId
-          ? { ...c, unitPrice: Math.max(0, nextPrice) }
+          ? {
+              ...c,
+              unitPrice: Math.max(0, nextPrice),
+              manualPriceOverride: true,
+            }
           : c,
       ),
+    );
+  }
+
+  // ============================================================================
+  // HOLD / PARK CART HANDLERS
+  // ============================================================================
+
+  function resetActiveCart() {
+    setCart([]);
+    setSelectedCustomerId("");
+    setNewCustomerName("");
+    setDiscount("0");
+    setDeliveryFee("0");
+    setPaidMode("FULL");
+    setPartialPaidInput("");
+    setNote("");
+    setMobileCartOpen(false);
+  }
+
+  function handleParkCurrentCart() {
+    if (cart.length === 0) return;
+
+    const customerLabel = selectedCustomerId
+      ? (customers.find((c) => c.id === selectedCustomerId)?.name ?? "Customer")
+      : newCustomerName.trim() ||
+        (isMy
+          ? `ဆိုင်းထား #${parkedCarts.length + 1}`
+          : `Hold #${parkedCarts.length + 1}`);
+
+    const nowTime = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Yangon",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: true,
+    }).format(new Date());
+
+    const entry: ParkedCart = {
+      id: `hold-${Date.now()}`,
+      label: customerLabel,
+      parkedAt: nowTime,
+      priceTier,
+      customerId: selectedCustomerId,
+      newCustomerName,
+      discount,
+      deliveryFee,
+      note,
+      items: cart,
+    };
+
+    writeParkedCarts([entry, ...parkedCarts]);
+    resetActiveCart();
+    toast.success(
+      isMy
+        ? `"${customerLabel}" ဘောင်ချာကို ခဏဆိုင်းထားပြီးပါပြီ`
+        : `Parked voucher "${customerLabel}"`,
+    );
+  }
+
+  function handleResumeParkedCart(target: ParkedCart) {
+    let nextParked = parkedCarts.filter((p) => p.id !== target.id);
+
+    // If current cart is not empty, auto-park it so nothing is lost
+    if (cart.length > 0) {
+      const currentLabel = selectedCustomerId
+        ? (customers.find((c) => c.id === selectedCustomerId)?.name ??
+          "Customer")
+        : newCustomerName.trim() ||
+          (isMy
+            ? `ဆိုင်းထား #${nextParked.length + 1}`
+            : `Hold #${nextParked.length + 1}`);
+
+      const nowTime = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Yangon",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: true,
+      }).format(new Date());
+
+      nextParked = [
+        {
+          id: `hold-${Date.now()}`,
+          label: currentLabel,
+          parkedAt: nowTime,
+          priceTier,
+          customerId: selectedCustomerId,
+          newCustomerName,
+          discount,
+          deliveryFee,
+          note,
+          items: cart,
+        },
+        ...nextParked,
+      ];
+    }
+
+    // Clamp resumed quantities to current live stock
+    const clampedItems: PosCartItem[] = [];
+    for (const item of target.items) {
+      const liveProd = productMap.get(item.productId);
+      if (!liveProd || liveProd.currentStock <= 0) continue;
+      clampedItems.push({
+        ...item,
+        maxStock: liveProd.currentStock,
+        quantity: Math.min(item.quantity, liveProd.currentStock),
+      });
+    }
+
+    writeParkedCarts(nextParked);
+    setPriceTier(target.priceTier);
+    setSelectedCustomerId(target.customerId);
+    setNewCustomerName(target.newCustomerName);
+    setDiscount(target.discount);
+    setDeliveryFee(target.deliveryFee);
+    setNote(target.note);
+    setPaidMode("FULL");
+    setPartialPaidInput("");
+    setCart(clampedItems);
+    setParkedDrawerOpen(false);
+
+    toast.success(
+      isMy
+        ? `"${target.label}" ဘောင်ချာ ပြန်ဖွင့်ပြီးပါပြီ`
+        : `Resumed "${target.label}"`,
+    );
+  }
+
+  function handleDeleteParkedCart(id: string) {
+    writeParkedCarts(parkedCarts.filter((p) => p.id !== id));
+    toast.success(
+      isMy ? "ဆိုင်းထားသော ဘောင်ချာ ဖျက်ပြီးပါပြီ" : "Removed parked cart",
     );
   }
 
@@ -296,8 +718,7 @@ export default function PosClient({
 
     const snapshotCart = [...cart];
     const resolvedCustomerName = selectedCustomerId
-      ? (customers.find((c) => c.id === selectedCustomerId)?.name ??
-        "Customer")
+      ? (customers.find((c) => c.id === selectedCustomerId)?.name ?? "Customer")
       : newCustomerName.trim() || "Walk-in Customer";
 
     startTransition(async () => {
@@ -328,7 +749,7 @@ export default function PosClient({
         paidNow >= grandTotal ? "PAID" : paidNow > 0 ? "PARTIAL" : "UNPAID";
 
       const syntheticVoucher: SaleOrderRow = {
-        id: `POS${Date.now().toString(36).toUpperCase()}`,
+        id: res.orderId ?? `POS${Date.now().toString(36).toUpperCase()}`,
         orderDate,
         customerId: selectedCustomerId || "walk-in",
         customerName: resolvedCustomerName,
@@ -355,13 +776,7 @@ export default function PosClient({
         })),
       };
 
-      setCart([]);
-      setDiscount("0");
-      setDeliveryFee("0");
-      setPaidMode("FULL");
-      setPartialPaidInput("");
-      setNote("");
-      setMobileCartOpen(false);
+      resetActiveCart();
       setLastCompletedVoucher(syntheticVoucher);
       toast.success(
         isMy ? "ဘောင်ချာဖြတ်ပြီးပါပြီ ✓" : "Sale recorded successfully ✓",
@@ -371,6 +786,25 @@ export default function PosClient({
 
   const checkoutFormContent = (
     <form onSubmit={handleCheckout} className="space-y-3.5">
+      {/* Hold / Park Quick Bar inside Cart */}
+      {cart.length > 0 && (
+        <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-[#0E111B] border border-[#282F47]">
+          <span className="text-[11px] text-slate-400">
+            {isMy
+              ? "ဝယ်သူ ပစ္စည်းထပ်ရွေးနေပါသလား?"
+              : "Customer still shopping?"}
+          </span>
+          <button
+            type="button"
+            onClick={handleParkCurrentCart}
+            className="px-2.5 py-1 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40 text-xs font-semibold inline-flex items-center gap-1 transition-colors"
+          >
+            <PauseCircle className="w-3.5 h-3.5" />
+            <span>{isMy ? "ခဏဆိုင်းထားမည်" : "Hold Cart"}</span>
+          </button>
+        </div>
+      )}
+
       {/* Cart Items List */}
       {cart.length === 0 ? (
         <div className="py-10 text-center space-y-2 border border-dashed border-[#2B324B] rounded-2xl bg-[#0E111B]/60">
@@ -379,77 +813,105 @@ export default function PosClient({
         </div>
       ) : (
         <div className="space-y-2 max-h-64 overflow-y-auto pr-0.5">
-          {cart.map((item) => (
-            <div
-              key={item.productId}
-              className="p-2.5 rounded-2xl bg-[#0E111B] border border-[#282F47] space-y-2"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="text-xs font-bold text-white truncate">
-                    {item.name}
-                  </p>
-                  <p className="text-[10px] font-mono text-slate-400">
-                    Stock: {item.maxStock} {item.unit}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => updateCartQty(item.productId, 0)}
-                  className="p-1 rounded-lg text-slate-400 hover:text-rose-400"
-                  title="Remove"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </div>
+          {cart.map((item) => {
+            const prod = productMap.get(item.productId);
+            const isWholesaleActive =
+              prod?.wholesalePrice !== null &&
+              prod?.wholesalePrice !== undefined &&
+              item.unitPrice === prod.wholesalePrice;
+            const isAutoWs =
+              isWholesaleActive &&
+              priceTier === "RETAIL" &&
+              !item.manualPriceOverride;
 
-              <div className="flex items-center justify-between gap-2">
-                {/* Qty Stepper */}
-                <div className="inline-flex items-center gap-1 bg-[#171B2B] border border-[#2C334D] rounded-xl p-0.5 shrink-0">
+            return (
+              <div
+                key={item.productId}
+                className="p-2.5 rounded-2xl bg-[#0E111B] border border-[#282F47] space-y-2"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <p className="text-xs font-bold text-white truncate">
+                        {item.name}
+                      </p>
+                      {isWholesaleActive && (
+                        <span className="px-1.5 py-0.2 rounded-md bg-sky-500/20 text-sky-300 border border-sky-500/40 text-[9px] font-bold shrink-0">
+                          {isAutoWs ? "Auto WS" : "WS"}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[10px] font-mono text-slate-400">
+                      Stock: {item.maxStock} {item.unit}
+                      {prod?.wholesalePrice !== null &&
+                      prod?.wholesaleMinQty &&
+                      !isWholesaleActive
+                        ? ` • ${prod.wholesaleMinQty}+ = ${formatMMK(prod.wholesalePrice)}`
+                        : ""}
+                    </p>
+                  </div>
                   <button
                     type="button"
-                    onClick={() =>
-                      updateCartQty(item.productId, item.quantity - 1)
-                    }
-                    className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-300 hover:bg-[#232940]"
+                    onClick={() => updateCartQty(item.productId, 0)}
+                    className="p-1 rounded-lg text-slate-400 hover:text-rose-400"
+                    title="Remove"
                   >
-                    <Minus className="w-3.5 h-3.5" />
-                  </button>
-                  <span className="w-7 text-center font-mono text-xs font-bold text-white">
-                    {item.quantity}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateCartQty(item.productId, item.quantity + 1)
-                    }
-                    className="w-7 h-7 rounded-lg flex items-center justify-center text-rose-300 hover:bg-[#232940]"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
+                    <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
 
-                {/* Editable Unit Price */}
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <input
-                    type="number"
-                    min={0}
-                    value={item.unitPrice}
-                    onChange={(e) =>
-                      updateCartPrice(
-                        item.productId,
-                        Number(e.target.value) || 0,
-                      )
-                    }
-                    className="w-20 sm:w-24 px-2 py-1 rounded-xl bg-[#171B2B] border border-[#2C334D] font-mono text-xs text-right text-slate-100"
-                  />
-                  <span className="font-mono text-xs font-bold text-emerald-300 min-w-16 text-right truncate">
-                    {formatMMK(item.quantity * item.unitPrice)}
-                  </span>
+                <div className="flex items-center justify-between gap-2">
+                  {/* Qty Stepper */}
+                  <div className="inline-flex items-center gap-1 bg-[#171B2B] border border-[#2C334D] rounded-xl p-0.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateCartQty(item.productId, item.quantity - 1)
+                      }
+                      className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-300 hover:bg-[#232940]"
+                    >
+                      <Minus className="w-3.5 h-3.5" />
+                    </button>
+                    <span className="w-7 text-center font-mono text-xs font-bold text-white">
+                      {item.quantity}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateCartQty(item.productId, item.quantity + 1)
+                      }
+                      className="w-7 h-7 rounded-lg flex items-center justify-center text-rose-300 hover:bg-[#232940]"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  {/* Editable Unit Price */}
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <input
+                      type="number"
+                      min={0}
+                      value={item.unitPrice}
+                      onChange={(e) =>
+                        updateCartPrice(
+                          item.productId,
+                          Number(e.target.value) || 0,
+                        )
+                      }
+                      className={`w-20 sm:w-24 px-2 py-1 rounded-xl bg-[#171B2B] border font-mono text-xs text-right ${
+                        isWholesaleActive
+                          ? "border-sky-500/50 text-sky-300"
+                          : "border-[#2C334D] text-slate-100"
+                      }`}
+                    />
+                    <span className="font-mono text-xs font-bold text-emerald-300 min-w-16 text-right truncate">
+                      {formatMMK(item.quantity * item.unitPrice)}
+                    </span>
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -638,18 +1100,56 @@ export default function PosClient({
           <p className="text-xs text-slate-400 mt-0.5">{t.posSubtitle}</p>
         </div>
 
-        {/* Retail / Wholesale Switcher + Last Voucher Shortcut */}
+        {/* Parked Carts, Sound Toggle, Last Voucher & Retail/Wholesale Switcher */}
         <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none [&::-webkit-scrollbar]:hidden">
+          {parkedCarts.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setParkedDrawerOpen(true)}
+              className="px-3 py-2 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/45 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0"
+            >
+              <PauseCircle className="w-3.5 h-3.5" />
+              <span>
+                {isMy
+                  ? `ဆိုင်းထား (${parkedCarts.length})`
+                  : `Held (${parkedCarts.length})`}
+              </span>
+            </button>
+          )}
+
           {lastCompletedVoucher && (
             <button
               type="button"
-              onClick={() => setLastCompletedVoucher({ ...lastCompletedVoucher })}
+              onClick={() =>
+                setLastCompletedVoucher({ ...lastCompletedVoucher })
+              }
               className="px-3 py-2 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0"
             >
               <Receipt className="w-3.5 h-3.5" />
               <span>{t.lastVoucher}</span>
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => setSoundEnabled((v) => !v)}
+            className="p-2 rounded-2xl bg-[#111420] hover:bg-[#1C2134] text-slate-300 border border-[#262C42] shrink-0 transition-colors"
+            title={
+              soundEnabled
+                ? isMy
+                  ? "Scan အသံ ပိတ်မည်"
+                  : "Mute Scan Beep"
+                : isMy
+                  ? "Scan အသံ ဖွင့်မည်"
+                  : "Enable Scan Beep"
+            }
+          >
+            {soundEnabled ? (
+              <Volume2 className="w-4 h-4 text-emerald-400" />
+            ) : (
+              <VolumeX className="w-4 h-4 text-slate-500" />
+            )}
+          </button>
 
           <div className="inline-flex p-1 rounded-2xl bg-[#111420] border border-[#262C42] shrink-0">
             <button
@@ -749,16 +1249,19 @@ export default function PosClient({
               {visibleProducts.map((p) => {
                 const inCartQty = cartQtyMap.get(p.id) ?? 0;
                 const isOut = p.currentStock <= 0;
-                const displayPrice = resolveTierPrice(p, priceTier);
+                const effectiveQty = inCartQty > 0 ? inCartQty : 1;
+                const { price: displayPrice, isAutoWholesale } =
+                  resolveUnitPriceForQty(p, effectiveQty, priceTier);
                 const isWholesaleApplied =
-                  priceTier === "WHOLESALE" && p.wholesalePrice !== null;
+                  p.wholesalePrice !== null &&
+                  (priceTier === "WHOLESALE" || isAutoWholesale);
 
                 return (
                   <button
                     key={p.id}
                     type="button"
                     disabled={isOut}
-                    onClick={() => addProductToCart(p)}
+                    onClick={() => addProductToCart(p, false)}
                     className={`relative text-left p-3.5 rounded-2xl border transition-all active:scale-[0.98] flex flex-col justify-between min-h-28 ${
                       isOut
                         ? "bg-[#121521] border-[#22273B] opacity-50 cursor-not-allowed"
@@ -793,23 +1296,28 @@ export default function PosClient({
                     </div>
 
                     <div className="pt-2.5 mt-2 border-t border-[#252B42] flex items-end justify-between gap-1">
-                      <div>
+                      <div className="min-w-0">
                         <p
-                          className={`font-mono text-xs sm:text-sm font-bold ${
+                          className={`font-mono text-xs sm:text-sm font-bold truncate ${
                             isWholesaleApplied ? "text-sky-300" : "text-white"
                           }`}
                         >
                           {formatMMK(displayPrice)}
                         </p>
-                        {isWholesaleApplied && (
+                        {isWholesaleApplied ? (
                           <span className="text-[9px] text-sky-400 inline-flex items-center gap-0.5">
-                            <Tag className="w-2.5 h-2.5" /> WS
+                            <Tag className="w-2.5 h-2.5" />{" "}
+                            {isAutoWholesale ? "Auto WS" : "WS"}
                           </span>
-                        )}
+                        ) : p.wholesalePrice !== null && p.wholesaleMinQty ? (
+                          <span className="text-[9px] font-mono text-slate-400 block truncate">
+                            {p.wholesaleMinQty}+: {formatMMK(p.wholesalePrice)}
+                          </span>
+                        ) : null}
                       </div>
 
                       <span
-                        className={`font-mono text-[10px] px-1.5 py-0.5 rounded-md ${
+                        className={`font-mono text-[10px] px-1.5 py-0.5 rounded-md shrink-0 ${
                           isOut
                             ? "bg-rose-500/15 text-rose-300"
                             : "bg-[#0E111B] text-emerald-300"
@@ -882,6 +1390,99 @@ export default function PosClient({
         subtitle={t.posCheckoutSubtitle}
       >
         {checkoutFormContent}
+      </BottomDrawer>
+
+      {/* Parked / Held Carts Drawer */}
+      <BottomDrawer
+        open={parkedDrawerOpen}
+        onClose={() => setParkedDrawerOpen(false)}
+        title={
+          isMy
+            ? `ခဏဆိုင်းထားသော ဘောင်ချာများ (${parkedCarts.length})`
+            : `Held Vouchers (${parkedCarts.length})`
+        }
+        subtitle={
+          isMy
+            ? "ပြန်ဖွင့်မည့် ဘောင်ချာကို ရွေးချယ်ပါ (လက်ရှိ Cart ရှိနေပါက အလိုအလျောက် ဆိုင်းထားပေးပါမည်)"
+            : "Tap Resume to restore a held cart (any active cart will be held automatically)"
+        }
+      >
+        <div className="space-y-3">
+          {parkedCarts.length === 0 ? (
+            <p className="text-xs text-slate-400 text-center py-6">
+              {isMy
+                ? "ခဏဆိုင်းထားသော ဘောင်ချာ မရှိပါ။"
+                : "No parked carts right now."}
+            </p>
+          ) : (
+            parkedCarts.map((pc) => {
+              const pcQty = pc.items.reduce((s, i) => s + i.quantity, 0);
+              const pcSub = pc.items.reduce(
+                (s, i) => s + i.quantity * i.unitPrice,
+                0,
+              );
+              const pcTotal = Math.max(
+                0,
+                pcSub -
+                  (Number(pc.discount) || 0) +
+                  (Number(pc.deliveryFee) || 0),
+              );
+
+              return (
+                <div
+                  key={pc.id}
+                  className="p-3.5 rounded-2xl bg-[#0E111B] border border-[#2B324B] space-y-2.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-bold text-sm text-white truncate">
+                        {pc.label}
+                      </p>
+                      <p className="text-[11px] text-slate-400 flex items-center gap-2 mt-0.5">
+                        <span className="inline-flex items-center gap-1 font-mono">
+                          <Clock className="w-3 h-3 text-amber-400" />
+                          {pc.parkedAt}
+                        </span>
+                        <span>•</span>
+                        <span>
+                          {pcQty} {t.itemsLabel}
+                        </span>
+                        <span>•</span>
+                        <span className="font-mono font-semibold text-emerald-300">
+                          {formatMMK(pcTotal)}
+                        </span>
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteParkedCart(pc.id)}
+                      className="p-1.5 rounded-xl text-slate-400 hover:text-rose-400 hover:bg-rose-500/15"
+                      title="Delete"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <p className="text-[11px] text-slate-400 truncate">
+                    {pc.items.map((i) => `${i.name} ×${i.quantity}`).join(", ")}
+                  </p>
+
+                  <button
+                    type="button"
+                    onClick={() => handleResumeParkedCart(pc)}
+                    className="w-full py-2 px-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/45 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <Play className="w-3.5 h-3.5" />
+                    <span>
+                      {isMy ? "ဤဘောင်ချာ ပြန်ဖွင့်မည်" : "Resume Voucher"}
+                    </span>
+                  </button>
+                </div>
+              );
+            })
+          )}
+        </div>
       </BottomDrawer>
 
       {/* Camera Barcode Scanner Modal */}
