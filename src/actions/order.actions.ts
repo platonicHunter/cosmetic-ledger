@@ -30,6 +30,19 @@ const createSaleSchema = z.object({
   items: z.array(orderItemSchema).min(1, "Add at least one product item"),
 });
 
+function buildLineFingerprint(
+  items: { productId: string; quantity: number; unitPrice: number }[],
+): string {
+  return [...items]
+    .sort((a, b) =>
+      `${a.productId}:${a.unitPrice}:${a.quantity}`.localeCompare(
+        `${b.productId}:${b.unitPrice}:${b.quantity}`,
+      ),
+    )
+    .map((i) => `${i.productId}@${i.quantity}x${i.unitPrice}`)
+    .join("|");
+}
+
 export async function createSaleAction(
   input: z.input<typeof createSaleSchema>,
 ) {
@@ -38,6 +51,8 @@ export async function createSaleAction(
   if (!parsed.success) {
     return { error: parsed.error.issues[0].message };
   }
+
+  let duplicatePrevented = false;
 
   try {
     await assertDateUnlocked(user.id, parsed.data.orderDate);
@@ -91,7 +106,66 @@ export async function createSaleAction(
     const resolvedMethod =
       paidAmount > 0 ? (parsed.data.paymentMethod ?? "CASH") : null;
 
+    const incomingFingerprint = buildLineFingerprint(lineItems);
+
     await prisma.$transaction(async (tx) => {
+      let resolvedCustomerId = parsed.data.customerId || "";
+
+      if (resolvedCustomerId) {
+        const existing = await tx.customer.findFirst({
+          where: { id: resolvedCustomerId, userId: user.id },
+          select: { id: true },
+        });
+        if (!existing) {
+          throw new Error("Selected customer not found");
+        }
+      } else {
+        const buyerName =
+          parsed.data.customerName?.trim() || "Walk-in Customer";
+        const customer = await tx.customer.upsert({
+          where: { userId_name: { userId: user.id, name: buyerName } },
+          update: {},
+          create: {
+            userId: user.id,
+            name: buyerName,
+          },
+        });
+        resolvedCustomerId = customer.id;
+      }
+
+      // Duplicate Order Guard: prevent double-submit within 10 seconds on slow connections
+      const recentCandidates = await tx.order.findMany({
+        where: {
+          userId: user.id,
+          customerId: resolvedCustomerId,
+          orderDate: parsed.data.orderDate,
+          subtotal,
+          discount,
+          deliveryFee,
+          totalAmount,
+          paidAmount,
+          deletedAt: null,
+          createdAt: { gte: new Date(Date.now() - 10_000) },
+        },
+        select: {
+          id: true,
+          items: {
+            select: { productId: true, quantity: true, unitPrice: true },
+          },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 5,
+      });
+
+      const alreadyRecorded = recentCandidates.some(
+        (cand) => buildLineFingerprint(cand.items) === incomingFingerprint,
+      );
+
+      if (alreadyRecorded) {
+        duplicatePrevented = true;
+        return;
+      }
+
       const [stockInSums, adjustmentSums, soldSums] = await Promise.all([
         tx.stockIn.groupBy({
           by: ["productId"],
@@ -151,30 +225,6 @@ export async function createSaleAction(
         }
       }
 
-      let resolvedCustomerId = parsed.data.customerId || "";
-
-      if (resolvedCustomerId) {
-        const existing = await tx.customer.findFirst({
-          where: { id: resolvedCustomerId, userId: user.id },
-          select: { id: true },
-        });
-        if (!existing) {
-          throw new Error("Selected customer not found");
-        }
-      } else {
-        const buyerName =
-          parsed.data.customerName?.trim() || "Walk-in Customer";
-        const customer = await tx.customer.upsert({
-          where: { userId_name: { userId: user.id, name: buyerName } },
-          update: {},
-          create: {
-            userId: user.id,
-            name: buyerName,
-          },
-        });
-        resolvedCustomerId = customer.id;
-      }
-
       const order = await tx.order.create({
         data: {
           userId: user.id,
@@ -219,12 +269,15 @@ export async function createSaleAction(
     };
   }
 
-  revalidatePath("/sales");
-  revalidatePath("/customers");
-  revalidatePath("/products");
-  revalidatePath("/cashbook");
-  revalidatePath("/reports");
-  revalidatePath("/");
+  if (!duplicatePrevented) {
+    revalidatePath("/sales");
+    revalidatePath("/customers");
+    revalidatePath("/products");
+    revalidatePath("/cashbook");
+    revalidatePath("/reports");
+    revalidatePath("/");
+  }
+
   return { success: true };
 }
 

@@ -6,7 +6,8 @@ import {
   toggleCategoryActiveAction,
   deleteCategoryAction,
 } from "@/actions/admin.actions";
-import { Tags, Plus, Power, Trash2, Loader2 } from "lucide-react";
+import { SubmitButton } from "@/components/ui/SubmitButton";
+import { Tags, Plus, Power, Trash2 } from "lucide-react";
 
 type CategoryItem = {
   id: string;
@@ -21,11 +22,14 @@ export default function CategoryManagementClient({
   categories: CategoryItem[];
 }) {
   const [name, setName] = useState("");
-  const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(
+    null,
+  );
   const [isPending, startTransition] = useTransition();
 
   function handleAdd(e: React.FormEvent) {
     e.preventDefault();
+    if (isPending) return;
     setMsg(null);
     startTransition(async () => {
       const res = await createCategoryAction(name);
@@ -61,18 +65,15 @@ export default function CategoryManagementClient({
           onChange={(e) => setName(e.target.value)}
           className="flex-1 px-4 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-rose-500"
         />
-        <button
-          type="submit"
-          disabled={isPending}
-          className="px-5 py-2.5 bg-linear-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 disabled:opacity-50 text-white text-sm font-semibold rounded-2xl inline-flex items-center justify-center gap-2 shrink-0"
+        <SubmitButton
+          fullWidth={false}
+          loading={isPending}
+          loadingText="ထည့်သွင်းနေပါသည်..."
+          className="py-2.5 shrink-0"
         >
-          {isPending ? (
-            <Loader2 className="w-4 h-4 animate-spin" />
-          ) : (
-            <Plus className="w-4 h-4" />
-          )}
+          <Plus className="w-4 h-4" />
           <span>Add Category</span>
-        </button>
+        </SubmitButton>
       </form>
 
       {msg && (

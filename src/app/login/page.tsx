@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { loginAction } from "@/actions/auth.actions";
+import { SubmitButton } from "@/components/ui/SubmitButton";
 import {
   Sparkles,
   Lock,
@@ -9,7 +10,6 @@ import {
   Eye,
   EyeOff,
   ArrowRight,
-  Loader2,
   ShieldCheck,
 } from "lucide-react";
 
@@ -22,6 +22,7 @@ export default function LoginPage() {
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (isPending) return;
     setError(null);
     startTransition(async () => {
       const res = await loginAction({ username, password });
@@ -121,23 +122,14 @@ export default function LoginPage() {
             )}
 
             <div className="pt-1 animate-fade-up delay-300">
-              <button
-                type="submit"
-                disabled={isPending}
-                className="group w-full py-3.5 px-5 bg-linear-to-r from-rose-600 via-pink-600 to-rose-600 hover:from-rose-500 hover:via-pink-500 hover:to-rose-500 disabled:opacity-50 text-white text-sm font-semibold rounded-2xl border border-rose-400/30 shadow-lg shadow-rose-950/60 hover:shadow-rose-600/30 flex items-center justify-center gap-2 transition-all duration-200 active:scale-[0.99]"
+              <SubmitButton
+                loading={isPending}
+                loadingText="အကောင့်ဝင်နေပါသည်..."
+                className="group py-3.5 px-5"
               >
-                {isPending ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Signing in...</span>
-                  </>
-                ) : (
-                  <>
-                    <span>Sign In</span>
-                    <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-1" />
-                  </>
-                )}
-              </button>
+                <span>Sign In</span>
+                <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-1" />
+              </SubmitButton>
             </div>
           </form>
 

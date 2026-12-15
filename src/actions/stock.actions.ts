@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import ExcelJS from "exceljs";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
@@ -383,4 +384,297 @@ export async function deleteStockAdjustmentAction(adjustmentId: string) {
   revalidatePath("/reports");
   revalidatePath("/");
   return { success: true };
+}
+
+// ============================================================================
+// EXCEL BULK IMPORT (TEMPLATE DOWNLOAD + .XLSX PARSE & TRANSACTION INSERT)
+// ============================================================================
+
+export async function downloadProductImportTemplateAction() {
+  await requireUser();
+
+  const categories = await prisma.productCategory.findMany({
+    where: { isActive: true },
+    select: { name: true },
+    orderBy: { name: "asc" },
+    take: 2,
+  });
+
+  const sampleCat1 = categories[0]?.name || "Skincare";
+  const sampleCat2 = categories[1]?.name || sampleCat1;
+
+  const workbook = new ExcelJS.Workbook();
+  const sheet = workbook.addWorksheet("Products Template");
+
+  sheet.columns = [
+    { header: "Product Name", key: "name", width: 32 },
+    { header: "Category", key: "category", width: 20 },
+    { header: "Unit", key: "unit", width: 12 },
+    { header: "Cost Price", key: "cost", width: 16 },
+    { header: "Sell Price", key: "sell", width: 16 },
+    { header: "Opening Stock", key: "stock", width: 16 },
+    { header: "Min Stock", key: "minStock", width: 14 },
+  ];
+
+  const headerRow = sheet.getRow(1);
+  headerRow.font = { bold: true, color: { argb: "FFFFFFFF" } };
+  headerRow.fill = {
+    type: "pattern",
+    pattern: "solid",
+    fgColor: { argb: "FFE11D48" },
+  };
+  headerRow.alignment = { vertical: "middle", horizontal: "center" };
+  headerRow.height = 24;
+
+  sheet.addRow({
+    name: "NIVEA Body Lotion 400ml",
+    category: sampleCat1,
+    unit: "bottle",
+    cost: 12000,
+    sell: 15000,
+    stock: 20,
+    minStock: 3,
+  });
+
+  sheet.addRow({
+    name: "Velvet Lip Tint #02 Rose",
+    category: sampleCat2,
+    unit: "pcs",
+    cost: 6500,
+    sell: 9500,
+    stock: 15,
+    minStock: 5,
+  });
+
+  const outBuffer = await workbook.xlsx.writeBuffer();
+  const base64 = Buffer.from(outBuffer).toString("base64");
+
+  return {
+    base64,
+    filename: "product-import-template.xlsx",
+  };
+}
+
+const bulkImportSchema = z.object({
+  base64: z.string().min(1, "Excel file is empty"),
+  openingDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date"),
+});
+
+function cellToString(val: ExcelJS.CellValue): string {
+  if (val === null || val === undefined) return "";
+  if (typeof val === "object") {
+    if ("text" in val && typeof val.text === "string") return val.text.trim();
+    if ("result" in val && val.result !== undefined)
+      return String(val.result).trim();
+    if ("richText" in val && Array.isArray(val.richText)) {
+      return val.richText
+        .map((r) => r.text)
+        .join("")
+        .trim();
+    }
+  }
+  return String(val).trim();
+}
+
+function cellToNonNegInt(val: ExcelJS.CellValue, fallback = 0): number | null {
+  const raw = cellToString(val).replace(/,/g, "");
+  if (!raw) return fallback;
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num < 0) return null;
+  return Math.round(num);
+}
+
+export async function bulkImportProductsAction(
+  input: z.input<typeof bulkImportSchema>,
+) {
+  const user = await requireUser();
+  const parsed = bulkImportSchema.safeParse(input);
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+
+  try {
+    const rawBuf = Buffer.from(parsed.data.base64, "base64");
+    const arrayBuffer = rawBuf.buffer.slice(
+      rawBuf.byteOffset,
+      rawBuf.byteOffset + rawBuf.byteLength,
+    );
+
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(arrayBuffer);
+
+    const sheet = workbook.worksheets[0];
+    if (!sheet) {
+      return { error: "Excel ဖိုင်ထဲတွင် Worksheet မတွေ့ပါ" };
+    }
+
+    // Map column headers flexibly
+    const headerRow = sheet.getRow(1);
+    const colIdx = {
+      name: 1,
+      category: 2,
+      unit: 3,
+      cost: 4,
+      sell: 5,
+      stock: 6,
+      minStock: 7,
+    };
+
+    headerRow.eachCell((cell, colNumber) => {
+      const h = cellToString(cell.value).toLowerCase();
+      if (h.includes("product") || h === "name") colIdx.name = colNumber;
+      else if (h.includes("category")) colIdx.category = colNumber;
+      else if (h.includes("unit")) colIdx.unit = colNumber;
+      else if (h.includes("cost")) colIdx.cost = colNumber;
+      else if (h.includes("sell") || h.includes("price")) colIdx.sell = colNumber;
+      else if (h.includes("opening") || h === "stock") colIdx.stock = colNumber;
+      else if (h.includes("min")) colIdx.minStock = colNumber;
+    });
+
+    type ParsedImportRow = {
+      name: string;
+      categoryName: string;
+      unit: string;
+      costPrice: number;
+      sellPrice: number;
+      openingStock: number;
+      minStock: number;
+    };
+
+    const rowsToImport: ParsedImportRow[] = [];
+
+    for (let r = 2; r <= sheet.rowCount; r++) {
+      const row = sheet.getRow(r);
+      const name = cellToString(row.getCell(colIdx.name).value);
+      const categoryName = cellToString(row.getCell(colIdx.category).value);
+      const unitRaw = cellToString(row.getCell(colIdx.unit).value);
+      const costVal = cellToNonNegInt(row.getCell(colIdx.cost).value, 0);
+      const sellVal = cellToNonNegInt(row.getCell(colIdx.sell).value, 0);
+      const stockVal = cellToNonNegInt(row.getCell(colIdx.stock).value, 0);
+      const minStockVal = cellToNonNegInt(
+        row.getCell(colIdx.minStock).value,
+        2,
+      );
+
+      // Skip blank trailing rows
+      if (!name && !categoryName && !unitRaw && costVal === 0 && sellVal === 0) {
+        continue;
+      }
+
+      if (!name) {
+        return { error: `Row ${r}: Product Name ထည့်သွင်းရန် လိုအပ်ပါသည်` };
+      }
+      if (
+        costVal === null ||
+        sellVal === null ||
+        stockVal === null ||
+        minStockVal === null
+      ) {
+        return {
+          error: `Row ${r} ("${name}"): ဈေးနှုန်းနှင့် အရေအတွက်များသည် 0 နှင့်အထက် ဂဏန်းဖြစ်ရပါမည်`,
+        };
+      }
+
+      rowsToImport.push({
+        name,
+        categoryName,
+        unit: unitRaw || "pcs",
+        costPrice: costVal,
+        sellPrice: sellVal,
+        openingStock: stockVal,
+        minStock: minStockVal,
+      });
+    }
+
+    if (rowsToImport.length === 0) {
+      return { error: "Excel ဖိုင်ထဲတွင် ထည့်သွင်းမည့် ပစ္စည်းစာရင်း မပါဝင်ပါ" };
+    }
+
+    if (rowsToImport.length > 500) {
+      return {
+        error: "တစ်ကြိမ်လျှင် အများဆုံး ပစ္စည်း ၅၀၀ အထိသာ Import တင်နိုင်ပါသည်",
+      };
+    }
+
+    if (rowsToImport.some((r) => r.openingStock > 0)) {
+      await assertDateUnlocked(user.id, parsed.data.openingDate);
+    }
+
+    const [categories, existingProducts] = await Promise.all([
+      prisma.productCategory.findMany({
+        select: { id: true, name: true },
+      }),
+      prisma.product.findMany({
+        where: { userId: user.id },
+        select: { name: true },
+      }),
+    ]);
+
+    const categoryByLower = new Map(
+      categories.map((c) => [c.name.trim().toLowerCase(), c.id]),
+    );
+    const existingNames = new Set(
+      existingProducts.map((p) => p.name.trim().toLowerCase()),
+    );
+
+    let importedCount = 0;
+    let skippedCount = 0;
+
+    await prisma.$transaction(async (tx) => {
+      for (const item of rowsToImport) {
+        const key = item.name.toLowerCase();
+        if (existingNames.has(key)) {
+          skippedCount++;
+          continue;
+        }
+        existingNames.add(key);
+
+        const matchedCategoryId = item.categoryName
+          ? (categoryByLower.get(item.categoryName.toLowerCase()) ?? null)
+          : null;
+
+        const created = await tx.product.create({
+          data: {
+            userId: user.id,
+            name: item.name,
+            categoryId: matchedCategoryId,
+            unit: item.unit,
+            defaultCostPrice: item.costPrice,
+            defaultSellPrice: item.sellPrice,
+            minStock: item.minStock,
+          },
+        });
+
+        if (item.openingStock > 0) {
+          await tx.stockAdjustment.create({
+            data: {
+              userId: user.id,
+              productId: created.id,
+              date: parsed.data.openingDate,
+              quantity: item.openingStock,
+              reason: "OPENING_STOCK",
+              note: "Excel bulk import",
+            },
+          });
+        }
+
+        importedCount++;
+      }
+    });
+
+    revalidatePath("/products");
+    revalidatePath("/sales");
+    revalidatePath("/");
+
+    return {
+      success: true,
+      importedCount,
+      skippedCount,
+    };
+  } catch (err) {
+    return {
+      error:
+        err instanceof Error
+          ? err.message
+          : "Excel ဖိုင် ဖတ်ရှုရာတွင် အမှားဖြစ်ပွားပါသည်",
+    };
+  }
 }

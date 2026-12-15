@@ -6,9 +6,10 @@ import { createSalesReturnAction } from "@/actions/order.actions";
 import BottomDrawer from "@/components/shared/BottomDrawer";
 import DatePicker from "@/components/shared/DatePicker";
 import PaymentMethodPicker from "@/components/shared/PaymentMethodPicker";
+import { SubmitButton } from "@/components/ui/SubmitButton";
 import { formatMMK, type PaymentMethodValue } from "@/lib/constants";
 import type { SaleOrderRow } from "@/components/sales/SalesClient";
-import { RotateCcw, Loader2 } from "lucide-react";
+import { RotateCcw } from "lucide-react";
 
 export default function SalesReturnModal({
   order,
@@ -46,7 +47,8 @@ export default function SalesReturnModal({
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!order || selectedLines.length === 0) {
+    if (!order || isPending) return;
+    if (selectedLines.length === 0) {
       toast.error("ပြန်အမ်းမည့် ပစ္စည်းအရေအတွက် ရွေးချယ်ပါ");
       return;
     }
@@ -200,18 +202,15 @@ export default function SalesReturnModal({
             )}
           </div>
 
-          <button
-            type="submit"
-            disabled={isPending || returnTotal <= 0}
-            className="w-full py-3 rounded-2xl bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-all"
+          <SubmitButton
+            variant="amber"
+            loading={isPending}
+            disabled={returnTotal <= 0}
+            loadingText="ပြန်အမ်းစာရင်း သွင်းနေပါသည်..."
           >
-            {isPending ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <RotateCcw className="w-4 h-4" />
-            )}
+            <RotateCcw className="w-4 h-4" />
             <span>Confirm Return &amp; Restore Stock</span>
-          </button>
+          </SubmitButton>
         </form>
       )}
     </BottomDrawer>

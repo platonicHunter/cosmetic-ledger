@@ -9,6 +9,7 @@ import {
 import BottomDrawer from "@/components/shared/BottomDrawer";
 import DatePicker from "@/components/shared/DatePicker";
 import PaymentMethodPicker from "@/components/shared/PaymentMethodPicker";
+import { SubmitButton } from "@/components/ui/SubmitButton";
 import {
   formatMMK,
   getPaymentMethodMeta,
@@ -95,6 +96,7 @@ export default function CashbookClient({
 
   function handleSaveEntry(e: React.FormEvent) {
     e.preventDefault();
+    if (isPending) return;
     startTransition(async () => {
       const res = await createCashbookEntryAction({
         date,
@@ -346,7 +348,7 @@ export default function CashbookClient({
         subtitle="Update live wallet balances without affecting sales profit"
       >
         <form onSubmit={handleSaveEntry} className="space-y-4">
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 gap-3">
             {(
               [
                 { id: "TRANSFER", label: "Transfer" },
@@ -422,13 +424,12 @@ export default function CashbookClient({
             className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
           />
 
-          <button
-            type="submit"
-            disabled={isPending}
-            className="w-full py-3 bg-gradient-to-r from-rose-600 to-pink-600 text-white font-semibold rounded-2xl"
+          <SubmitButton
+            loading={isPending}
+            loadingText="ငွေစာရင်း သိမ်းနေပါသည်..."
           >
             Save Cashbook Entry
-          </button>
+          </SubmitButton>
         </form>
       </BottomDrawer>
     </div>

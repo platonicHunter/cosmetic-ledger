@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, useRef, useEffect } from "react";
 import { toast } from "sonner";
 import {
   createProductAction,
@@ -11,10 +11,13 @@ import {
   deleteStockInAction,
   createStockAdjustmentAction,
   deleteStockAdjustmentAction,
+  downloadProductImportTemplateAction,
+  bulkImportProductsAction,
 } from "@/actions/stock.actions";
 import BottomDrawer from "@/components/shared/BottomDrawer";
 import DatePicker from "@/components/shared/DatePicker";
 import EntityCombobox from "@/components/shared/EntityCombobox";
+import { SubmitButton } from "@/components/ui/SubmitButton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -32,8 +35,12 @@ import {
   RotateCcw,
   Trash2,
   AlertTriangle,
-  Loader2,
   Calculator,
+  ChevronDown,
+  Check,
+  FileSpreadsheet,
+  Download,
+  Upload,
 } from "lucide-react";
 
 export type ProductRow = {
@@ -67,6 +74,110 @@ export type StockMovementRow = {
 
 type CategoryOption = { id: string; name: string };
 type SupplierOption = { id: string; name: string; phone: string | null };
+
+const UNIT_PRESETS = [
+  { value: "pcs", label: "pcs (ခု)" },
+  { value: "bottle", label: "bottle (ပုလင်း)" },
+  { value: "box", label: "box (ဘူး / သေတ္တာ)" },
+  { value: "pack", label: "pack (ထုပ်)" },
+  { value: "tube", label: "tube (တောင့်)" },
+  { value: "jar", label: "jar (ဘူးဝိုင်း)" },
+  { value: "set", label: "set (စုံ)" },
+  { value: "bag", label: "bag (အိတ်)" },
+  { value: "can", label: "can (သံဘူး)" },
+  { value: "strip", label: "strip (ကတ်)" },
+  { value: "kg", label: "kg (ကီလို)" },
+  { value: "ml", label: "ml (မီလီလီတာ)" },
+];
+
+function UnitDropdownInput({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (val: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const boxRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleOutside(e: MouseEvent) {
+      if (boxRef.current && !boxRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, []);
+
+  const filtered = value.trim()
+    ? UNIT_PRESETS.filter(
+        (u) =>
+          u.value.toLowerCase().includes(value.trim().toLowerCase()) ||
+          u.label.toLowerCase().includes(value.trim().toLowerCase()),
+      )
+    : UNIT_PRESETS;
+
+  const listToShow = filtered.length > 0 ? filtered : UNIT_PRESETS;
+
+  return (
+    <div ref={boxRef} className="relative">
+      <div className="relative flex items-center">
+        <input
+          type="text"
+          required
+          value={value}
+          onFocus={() => setOpen(true)}
+          onChange={(e) => {
+            onChange(e.target.value);
+            setOpen(true);
+          }}
+          placeholder="pcs / bottle / box"
+          className="w-full h-10 pl-3.5 pr-9 rounded-2xl bg-[#0E111B] border border-[#2B324B] focus:border-rose-500 focus:outline-none text-sm text-slate-100"
+        />
+        <button
+          type="button"
+          onClick={() => setOpen((prev) => !prev)}
+          aria-label="Toggle unit list"
+          className="absolute right-2 p-1.5 rounded-xl text-slate-400 hover:text-white"
+        >
+          <ChevronDown
+            className={`w-4 h-4 transition-transform duration-150 ${
+              open ? "rotate-180 text-rose-400" : ""
+            }`}
+          />
+        </button>
+      </div>
+
+      {open && (
+        <div className="absolute right-0 z-50 mt-1.5 w-52 max-h-56 overflow-y-auto rounded-2xl bg-[#171B2B] border border-[#323B59] shadow-2xl p-1.5 space-y-0.5">
+          {listToShow.map((item) => {
+            const isSelected =
+              value.trim().toLowerCase() === item.value.toLowerCase();
+            return (
+              <button
+                key={item.value}
+                type="button"
+                onClick={() => {
+                  onChange(item.value);
+                  setOpen(false);
+                }}
+                className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-left text-xs font-medium transition-colors ${
+                  isSelected
+                    ? "bg-rose-500/20 text-rose-200 border border-rose-500/40"
+                    : "text-slate-200 hover:bg-[#22283E]"
+                }`}
+              >
+                <span>{item.label}</span>
+                {isSelected && <Check className="w-3.5 h-3.5 text-rose-400" />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function ProductsClient({
   products,
@@ -122,6 +233,12 @@ export default function ProductsClient({
   const [adjDirection, setAdjDirection] = useState<"MINUS" | "PLUS">("MINUS");
   const [adjQty, setAdjQty] = useState("1");
   const [adjNote, setAdjNote] = useState("");
+
+  // Bulk Excel Import Drawer
+  const [importOpen, setImportOpen] = useState(false);
+  const [importDate, setImportDate] = useState(todayISO);
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [downloadingTpl, setDownloadingTpl] = useState(false);
 
   const activeProducts = products.filter((p) => !p.isArchived);
   const lowStockProducts = activeProducts.filter(
@@ -217,6 +334,7 @@ export default function ProductsClient({
 
   function handleSaveProduct(e: React.FormEvent) {
     e.preventDefault();
+    if (isPending) return;
     startTransition(async () => {
       if (editingProduct) {
         const res = await updateProductAction(editingProduct.id, {
@@ -254,6 +372,7 @@ export default function ProductsClient({
 
   function handleSaveStockIn(e: React.FormEvent) {
     e.preventDefault();
+    if (isPending) return;
     startTransition(async () => {
       const res = await createStockInAction({
         supplierId: siSupplierId,
@@ -278,6 +397,7 @@ export default function ProductsClient({
 
   function handleSaveAdjustment(e: React.FormEvent) {
     e.preventDefault();
+    if (isPending) return;
     const rawQty = Math.abs(Number(adjQty) || 0);
     const signedQty =
       adjReason === "CORRECTION" && adjDirection === "PLUS" ? rawQty : -rawQty;
@@ -294,6 +414,60 @@ export default function ProductsClient({
       else {
         setAdjOpen(false);
         toast.success("Stock adjustment saved");
+      }
+    });
+  }
+
+  async function handleDownloadTemplate() {
+    if (downloadingTpl) return;
+    setDownloadingTpl(true);
+    try {
+      const res = await downloadProductImportTemplateAction();
+      const bytes = Uint8Array.from(atob(res.base64), (c) => c.charCodeAt(0));
+      const blob = new Blob([bytes], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = res.filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      toast.error("Template ဒေါင်းလုဒ်ဆွဲမရပါ");
+    } finally {
+      setDownloadingTpl(false);
+    }
+  }
+
+  async function handleBulkImportSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!importFile || isPending) return;
+
+    const buf = await importFile.arrayBuffer();
+    let binary = "";
+    const bytes = new Uint8Array(buf);
+    for (let i = 0; i < bytes.byteLength; i++) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    const base64 = btoa(binary);
+
+    startTransition(async () => {
+      const res = await bulkImportProductsAction({
+        base64,
+        openingDate: importDate,
+      });
+      if ("error" in res && res.error) {
+        toast.error(res.error);
+      } else if ("importedCount" in res) {
+        const skipped = res.skippedCount ?? 0;
+        setImportOpen(false);
+        setImportFile(null);
+        toast.success(
+         `ပစ္စည်း ${res.importedCount} မျိုး ထည့်သွင်းပြီးပါပြီ${
+            skipped > 0 ? ` (ရှိပြီးသား ${skipped} ခု ကျော်ခဲ့သည်)` : ""
+          }`,
+        );
       }
     });
   }
@@ -350,8 +524,22 @@ export default function ProductsClient({
 
           <Button
             type="button"
+            variant="outline"
+            onClick={() => {
+              setImportDate(todayISO);
+              setImportFile(null);
+              setImportOpen(true);
+            }}
+            className="rounded-2xl bg-[#171B2B] hover:bg-[#232940] text-sky-300 border-[#2C334D] text-xs sm:text-sm"
+          >
+            <FileSpreadsheet className="w-4 h-4 mr-1.5" />
+            Import Excel
+          </Button>
+
+          <Button
+            type="button"
             onClick={openNewProduct}
-            className="rounded-2xl bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white text-xs sm:text-sm"
+            className="rounded-2xl bg-linear-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white text-xs sm:text-sm"
           >
             <Plus className="w-4 h-4 mr-1.5" />
             Add Product
@@ -783,13 +971,7 @@ export default function ProductsClient({
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                 Unit (ရေတွက်ပုံ)
               </label>
-              <Input
-                required
-                value={pUnit}
-                onChange={(e) => setPUnit(e.target.value)}
-                placeholder="pcs / bottle / box"
-                className="rounded-2xl bg-[#0E111B] border-[#2B324B] text-slate-100"
-              />
+              <UnitDropdownInput value={pUnit} onChange={setPUnit} />
             </div>
           </div>
 
@@ -865,19 +1047,16 @@ export default function ProductsClient({
             </div>
           )}
 
-          <Button
-            type="submit"
-            disabled={isPending}
-            className="w-full py-5 rounded-2xl bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white font-semibold"
+          <SubmitButton
+            loading={isPending}
+            loadingText={
+              editingProduct
+                ? "ပြင်ဆင်သိမ်းဆည်းနေပါသည်..."
+                : "ပစ္စည်းအသစ် သိမ်းနေပါသည်..."
+            }
           >
-            {isPending ? (
-              <Loader2 className="w-4 h-4 animate-spin mx-auto" />
-            ) : editingProduct ? (
-              "Save Changes"
-            ) : (
-              "Create Product"
-            )}
-          </Button>
+            {editingProduct ? "Save Changes" : "Create Product"}
+          </SubmitButton>
         </form>
       </BottomDrawer>
 
@@ -1032,17 +1211,13 @@ export default function ProductsClient({
               />
             </div>
 
-            <Button
-              type="submit"
-              disabled={isPending}
-              className="w-full py-5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold"
+            <SubmitButton
+              variant="emerald"
+              loading={isPending}
+              loadingText="အဝယ်စာရင်း သွင်းနေပါသည်..."
             >
-              {isPending ? (
-                <Loader2 className="w-4 h-4 animate-spin mx-auto" />
-              ) : (
-                "Save Stock-In"
-              )}
-            </Button>
+              Save Stock-In
+            </SubmitButton>
           </form>
         )}
       </BottomDrawer>
@@ -1162,19 +1337,74 @@ export default function ProductsClient({
               </div>
             </div>
 
-            <Button
-              type="submit"
-              disabled={isPending}
-              className="w-full py-5 rounded-2xl bg-amber-600 hover:bg-amber-500 text-white font-semibold"
+            <SubmitButton
+              variant="amber"
+              loading={isPending}
+              loadingText="စာရင်းညှိ သိမ်းနေပါသည်..."
             >
-              {isPending ? (
-                <Loader2 className="w-4 h-4 animate-spin mx-auto" />
-              ) : (
-                "Save Adjustment"
-              )}
-            </Button>
+              Save Adjustment
+            </SubmitButton>
           </form>
         )}
+      </BottomDrawer>
+
+      {/* Bulk Excel Import Drawer */}
+      <BottomDrawer
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        title="Bulk Import Products (.xlsx)"
+        subtitle="Excel ဖိုင်ဖြင့် ကုန်ပစ္စည်းနှင့် လက်ကျန်အဖွင့်များကို တစ်ခါတည်း ထည့်သွင်းပါ"
+      >
+        <form onSubmit={handleBulkImportSubmit} className="space-y-4">
+          <div className="p-3.5 rounded-2xl bg-[#0E111B] border border-[#2B324B] flex items-center justify-between gap-3">
+            <div className="text-xs text-slate-300">
+              <p className="font-semibold text-white">
+                ၁။ နမူနာ Excel Template ရယူပါ
+              </p>
+              <p className="text-slate-400 mt-0.5">
+                Column ခေါင်းစဉ်များ မမှားစေရန် Template ကို အရင်ဒေါင်းပါ
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={downloadingTpl}
+              onClick={handleDownloadTemplate}
+              className="px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{downloadingTpl ? "Downloading..." : "Template"}</span>
+            </button>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+              ၂။ Opening Stock ရက်စွဲ ရွေးပါ
+            </label>
+            <DatePicker value={importDate} onChange={setImportDate} />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+              ၃။ ဖြည့်ပြီးသား Excel ဖိုင် (.xlsx) ရွေးပါ
+            </label>
+            <input
+              type="file"
+              required
+              accept=".xlsx"
+              onChange={(e) => setImportFile(e.target.files?.[0] ?? null)}
+              className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-xs text-slate-200 file:mr-3 file:py-1 file:px-3 file:rounded-xl file:border-0 file:bg-rose-600 file:text-white file:font-semibold"
+            />
+          </div>
+
+          <SubmitButton
+            loading={isPending}
+            disabled={!importFile}
+            loadingText="Excel စာရင်းများ သွင်းနေပါသည်..."
+          >
+            <Upload className="w-4 h-4" />
+            <span>Upload &amp; Import Products</span>
+          </SubmitButton>
+        </form>
       </BottomDrawer>
     </div>
   );

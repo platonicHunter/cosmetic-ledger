@@ -11,6 +11,7 @@ import {
 import BottomDrawer from "@/components/shared/BottomDrawer";
 import DatePicker from "@/components/shared/DatePicker";
 import PaymentMethodPicker from "@/components/shared/PaymentMethodPicker";
+import { SubmitButton } from "@/components/ui/SubmitButton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -99,6 +100,7 @@ export default function CustomersClient({
 
   function handleCreate(e: React.FormEvent) {
     e.preventDefault();
+    if (isPending) return;
     startTransition(async () => {
       const res = await createCustomerAction({
         name,
@@ -121,7 +123,7 @@ export default function CustomersClient({
 
   function handleReceivePayment(e: React.FormEvent) {
     e.preventDefault();
-    if (!payTarget) return;
+    if (!payTarget || isPending) return;
     startTransition(async () => {
       const res = await createCustomerPaymentAction({
         customerId: payTarget.id,
@@ -510,13 +512,12 @@ export default function CustomersClient({
             />
           </div>
 
-          <Button
-            type="submit"
-            disabled={isPending}
-            className="w-full py-5 rounded-2xl bg-linear-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white font-semibold"
+          <SubmitButton
+            loading={isPending}
+            loadingText="ဝယ်သူစာရင်း သိမ်းနေပါသည်..."
           >
             Save Customer
-          </Button>
+          </SubmitButton>
         </form>
       </BottomDrawer>
 
@@ -575,13 +576,13 @@ export default function CustomersClient({
             />
           </div>
 
-          <Button
-            type="submit"
-            disabled={isPending}
-            className="w-full py-5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold"
+          <SubmitButton
+            variant="emerald"
+            loading={isPending}
+            loadingText="ငွေလက်ခံစာရင်း သိမ်းနေပါသည်..."
           >
             Confirm Payment Received
-          </Button>
+          </SubmitButton>
         </form>
       </BottomDrawer>
     </div>

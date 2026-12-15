@@ -15,6 +15,7 @@ import {
   deleteSubscriptionPaymentAction,
 } from "@/actions/admin.actions";
 import BottomDrawer from "@/components/shared/BottomDrawer";
+import { SubmitButton } from "@/components/ui/SubmitButton";
 import { formatMMK, PAYMENT_METHODS } from "@/lib/constants";
 import { getTodayYangonISO } from "@/lib/date";
 import {
@@ -197,6 +198,7 @@ export default function UserManagementClient({
 
   function handleCreateUser(e: React.FormEvent) {
     e.preventDefault();
+    if (isPending) return;
     startTransition(async () => {
       const res = await createUserAction({
         name,
@@ -227,6 +229,7 @@ export default function UserManagementClient({
 
   function handleSaveOwnProfile(e: React.FormEvent) {
     e.preventDefault();
+    if (isPending) return;
     startTransition(async () => {
       const res = await updateOwnProfileAction({
         name: adminName,
@@ -251,7 +254,7 @@ export default function UserManagementClient({
 
   function handleResetPw(e: React.FormEvent) {
     e.preventDefault();
-    if (!pwTarget) return;
+    if (!pwTarget || isPending) return;
     startTransition(async () => {
       const res = await resetUserPasswordAction(
         pwTarget.id,
@@ -270,7 +273,7 @@ export default function UserManagementClient({
 
   function handleSaveBilling(e: React.FormEvent) {
     e.preventDefault();
-    if (!billTarget) return;
+    if (!billTarget || isPending) return;
     startTransition(async () => {
       await updateUserBillingAction(billTarget.id, {
         monthlyFee: Number(billFee || 0),
@@ -285,7 +288,7 @@ export default function UserManagementClient({
 
   function handleRecordPayment(e: React.FormEvent) {
     e.preventDefault();
-    if (!payTarget) return;
+    if (!payTarget || isPending) return;
     startTransition(async () => {
       const res = await recordSubscriptionPaymentAction({
         userId: payTarget.id,
@@ -308,7 +311,7 @@ export default function UserManagementClient({
 
   function handlePermanentDelete(e: React.FormEvent) {
     e.preventDefault();
-    if (!deleteTarget) return;
+    if (!deleteTarget || isPending) return;
     startTransition(async () => {
       const res = await deleteUserAction(
         deleteTarget.id,
@@ -771,13 +774,13 @@ export default function UserManagementClient({
             className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
           />
 
-          <button
-            type="submit"
-            disabled={isPending}
-            className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-2xl"
+          <SubmitButton
+            variant="emerald"
+            loading={isPending}
+            loadingText="ငွေလက်ခံစာရင်း သိမ်းနေပါသည်..."
           >
             Save Payment Receipt
-          </button>
+          </SubmitButton>
         </form>
       </BottomDrawer>
 
@@ -989,13 +992,12 @@ export default function UserManagementClient({
             className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
           />
 
-          <button
-            type="submit"
-            disabled={isPending}
-            className="w-full py-3 bg-linear-to-r from-rose-600 to-pink-600 text-white font-semibold rounded-2xl"
+          <SubmitButton
+            loading={isPending}
+            loadingText="ဆိုင်အကောင့်အသစ် ဖွင့်နေပါသည်..."
           >
             Create User Account
-          </button>
+          </SubmitButton>
         </form>
       </BottomDrawer>
 
@@ -1079,13 +1081,12 @@ export default function UserManagementClient({
             )}
           </div>
 
-          <button
-            type="submit"
-            disabled={isPending}
-            className="w-full py-3 bg-linear-to-r from-rose-600 to-pink-600 text-white font-semibold rounded-2xl"
+          <SubmitButton
+            loading={isPending}
+            loadingText="ပရိုဖိုင် ပြင်ဆင်နေပါသည်..."
           >
             Update Profile
-          </button>
+          </SubmitButton>
         </form>
       </BottomDrawer>
 
@@ -1128,13 +1129,13 @@ export default function UserManagementClient({
             onChange={(e) => setConfirmNewPw(e.target.value)}
             className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
           />
-          <button
-            type="submit"
-            disabled={isPending}
-            className="w-full py-3 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-2xl"
+          <SubmitButton
+            variant="indigo"
+            loading={isPending}
+            loadingText="စကားဝှက် အသစ်သိမ်းနေပါသည်..."
           >
             Save New Password
-          </button>
+          </SubmitButton>
         </form>
       </BottomDrawer>
 
@@ -1230,13 +1231,14 @@ export default function UserManagementClient({
             onChange={(e) => setBillNote(e.target.value)}
             className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
           />
-          <button
-            type="submit"
-            disabled={isPending}
-            className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-2xl"
+
+          <SubmitButton
+            variant="emerald"
+            loading={isPending}
+            loadingText="Billing အချက်အလက် သိမ်းနေပါသည်..."
           >
             Save Billing Settings
-          </button>
+          </SubmitButton>
         </form>
       </BottomDrawer>
 
@@ -1275,17 +1277,17 @@ export default function UserManagementClient({
               className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl font-mono text-sm text-slate-100"
             />
 
-            <button
-              type="submit"
+            <SubmitButton
+              variant="danger"
+              loading={isPending}
               disabled={
-                isPending ||
                 confirmDeleteUsername.trim().replace(/^@/, "") !==
-                  deleteTarget.username
+                deleteTarget.username
               }
-              className="w-full py-3 bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white font-semibold rounded-2xl"
+              loadingText="အကောင့် ဖျက်သိမ်းနေပါသည်..."
             >
               Permanently Delete Account
-            </button>
+            </SubmitButton>
           </form>
         )}
       </BottomDrawer>

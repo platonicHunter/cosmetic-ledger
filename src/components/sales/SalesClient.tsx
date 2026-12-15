@@ -12,6 +12,7 @@ import ReceiptVoucherModal, {
   type ShopReceiptInfo,
 } from "@/components/sales/ReceiptVoucherModal";
 import SalesReturnModal from "@/components/sales/SalesReturnModal";
+import { SubmitButton } from "@/components/ui/SubmitButton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -29,7 +30,6 @@ import {
   TrendingUp,
   Search,
   Calendar,
-  Loader2,
   X,
   AlertCircle,
   Wallet,
@@ -277,6 +277,7 @@ export default function SalesClient({
 
   function handleSaveSale(e: React.FormEvent) {
     e.preventDefault();
+    if (isPending) return;
 
     for (const [pid, reqQty] of requestedByProduct.entries()) {
       const prod = productMap.get(pid);
@@ -352,7 +353,7 @@ export default function SalesClient({
         <Button
           type="button"
           onClick={openNewSale}
-          className="rounded-2xl bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white border border-rose-400/30 shadow-lg shadow-rose-950/50 self-start sm:self-auto"
+          className="rounded-2xl bg-linear-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white border border-rose-400/30 shadow-lg shadow-rose-950/50 self-start sm:self-auto"
         >
           <Plus className="w-4 h-4 mr-1.5" />
           New Sale
@@ -1074,17 +1075,13 @@ export default function SalesClient({
               </div>
             </div>
 
-            <Button
-              type="submit"
-              disabled={isPending || lines.length === 0}
-              className="w-full py-5 rounded-2xl bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white font-semibold"
+            <SubmitButton
+              loading={isPending}
+              disabled={lines.length === 0}
+              loadingText="ဘောင်ချာဖြတ်နေပါသည်..."
             >
-              {isPending ? (
-                <Loader2 className="w-4 h-4 animate-spin mx-auto" />
-              ) : (
-                "Complete Sale"
-              )}
-            </Button>
+              Complete Sale
+            </SubmitButton>
           </form>
         )}
       </BottomDrawer>

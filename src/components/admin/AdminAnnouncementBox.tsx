@@ -6,11 +6,11 @@ import {
   saveAnnouncementAction,
   disableAnnouncementAction,
 } from "@/actions/announcement.actions";
+import { SubmitButton } from "@/components/ui/SubmitButton";
 import {
   Megaphone,
   Send,
   EyeOff,
-  Loader2,
   Sparkles,
   Store,
   Users,
@@ -62,6 +62,7 @@ export default function AdminAnnouncementBox({
 
   function handleSend(e: React.FormEvent) {
     e.preventDefault();
+    if (isPending) return;
     startTransition(async () => {
       const res = await saveAnnouncementAction({
         targetUserId,
@@ -75,13 +76,14 @@ export default function AdminAnnouncementBox({
         toast.success(
           targetUserId === "ALL"
             ? "ဆိုင်အားလုံးထံ စာပေးပို့ပြီးပါပြီ"
-            : "ရွေးချယ်ထားသော ဆိုင်ထံ စာပေးပို့ပြီးပါပြီ"
+            : "ရွေးချယ်ထားသော ဆိုင်ထံ စာပေးပို့ပြီးပါပြီ",
         );
       }
     });
   }
 
   function handleHide(id: string) {
+    if (isPending) return;
     startTransition(async () => {
       const res = await disableAnnouncementAction(id);
       if (res?.error) toast.error(res.error);
@@ -101,7 +103,8 @@ export default function AdminAnnouncementBox({
               Shop Announcements &amp; Direct Messages
             </h2>
             <p className="text-xs text-slate-400">
-              ဆိုင်အားလုံး (Broadcast) သို့မဟုတ် သီးသန့် ဆိုင်တစ်ဆိုင်ချင်းစီထံ စာပို့နိုင်ပါသည်
+              ဆိုင်အားလုံး (Broadcast) သို့မဟုတ် သီးသန့် ဆိုင်တစ်ဆိုင်ချင်းစီထံ
+              စာပို့နိုင်ပါသည်
             </p>
           </div>
         </div>
@@ -188,22 +191,19 @@ export default function AdminAnnouncementBox({
           className="w-full p-3.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-rose-500"
         />
 
-        <button
-          type="submit"
-          disabled={isPending}
-          className="px-5 py-2.5 bg-linear-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold rounded-2xl inline-flex items-center gap-2 transition-all"
+        <SubmitButton
+          fullWidth={false}
+          loading={isPending}
+          loadingText="အသိပေးစာ ပို့နေပါသည်..."
+          className="py-2.5 text-xs sm:text-sm"
         >
-          {isPending ? (
-            <Loader2 className="w-4 h-4 animate-spin" />
-          ) : (
-            <Send className="w-4 h-4" />
-          )}
+          <Send className="w-4 h-4" />
           <span>
             {targetUserId === "ALL"
               ? "ဆိုင်အားလုံးထံ ပို့မည်"
               : "ရွေးထားသော ဆိုင်ထံ ပို့မည်"}
           </span>
-        </button>
+        </SubmitButton>
       </form>
 
       {/* Currently Live Messages */}

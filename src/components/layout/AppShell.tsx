@@ -1,9 +1,11 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { logoutAction } from "@/actions/auth.actions";
+import { SubmitButton } from "@/components/ui/SubmitButton";
+import { useLanguage } from "@/lib/i18n";
 import {
   Sparkles,
   LayoutDashboard,
@@ -20,6 +22,7 @@ import {
   BarChart3,
   X,
   Loader2,
+  Languages,
 } from "lucide-react";
 
 type Props = {
@@ -27,29 +30,74 @@ type Props = {
   children: React.ReactNode;
 };
 
+function SidebarLinkIndicator({ active }: { active: boolean }) {
+  const { pending } = useLinkStatus();
+  if (pending) {
+    return (
+      <Loader2 className="ml-auto w-3.5 h-3.5 animate-spin text-rose-400 shrink-0" />
+    );
+  }
+  if (active) {
+    return (
+      <span className="ml-auto h-2 w-2 rounded-full bg-rose-400 shadow-[0_0_8px_#fb7185]" />
+    );
+  }
+  return null;
+}
+
+function MobileBottomNavIcon({
+  icon: Icon,
+  active,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  active: boolean;
+}) {
+  const { pending } = useLinkStatus();
+  return (
+    <div
+      className={`p-1.5 rounded-xl mb-0.5 border transition-colors ${
+        active || pending
+          ? "bg-rose-500/20 text-rose-400 border-rose-500/40"
+          : "border-transparent"
+      }`}
+    >
+      {pending ? (
+        <Loader2 className="w-4 h-4 animate-spin" />
+      ) : (
+        <Icon className="w-4 h-4" />
+      )}
+    </div>
+  );
+}
+
 export default function AppShell({ user, children }: Props) {
   const pathname = usePathname();
   const router = useRouter();
+  const { lang, setLang, t } = useLanguage();
   const [signOutOpen, setSignOutOpen] = useState(false);
   const [isSigningOut, startSignOut] = useTransition();
 
   const navItems =
     user.role === "ADMIN"
       ? [
-          { href: "/", label: "Overview", icon: LayoutDashboard },
-          { href: "/admin/categories", label: "Categories", icon: Tags },
-          { href: "/admin/users", label: "Users & Billing", icon: ShieldCheck },
+          { href: "/", label: t.navOverview, icon: LayoutDashboard },
+          { href: "/admin/categories", label: t.navCategories, icon: Tags },
+          {
+            href: "/admin/users",
+            label: t.navUsersBilling,
+            icon: ShieldCheck,
+          },
         ]
       : [
-          { href: "/", label: "Dashboard", icon: LayoutDashboard },
-          { href: "/sales", label: "Sales", icon: ShoppingBag },
-          { href: "/customers", label: "Customers", icon: Users },
-          { href: "/products", label: "Products", icon: Package },
-          { href: "/suppliers", label: "Suppliers", icon: Truck },
-          { href: "/expenses", label: "Expenses", icon: Receipt },
-          { href: "/cashbook", label: "Cashbook", icon: Landmark },
-          { href: "/reports", label: "Reports", icon: BarChart3 },
-          { href: "/settings", label: "Settings", icon: Settings },
+          { href: "/", label: t.navDashboard, icon: LayoutDashboard },
+          { href: "/sales", label: t.navSales, icon: ShoppingBag },
+          { href: "/customers", label: t.navCustomers, icon: Users },
+          { href: "/products", label: t.navProducts, icon: Package },
+          { href: "/suppliers", label: t.navSuppliers, icon: Truck },
+          { href: "/expenses", label: t.navExpenses, icon: Receipt },
+          { href: "/cashbook", label: t.navCashbook, icon: Landmark },
+          { href: "/reports", label: t.navReports, icon: BarChart3 },
+          { href: "/settings", label: t.navSettings, icon: Settings },
         ];
 
   const mobileItems = navItems.slice(0, 5);
@@ -69,8 +117,8 @@ export default function AppShell({ user, children }: Props) {
   return (
     <div className="min-h-screen bg-[#0B0D14] text-slate-100 flex flex-col md:flex-row">
       {/* Desktop & Tablet Sidebar */}
-      <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 bg-[#111420] border-r border-[#262C42] px-4 py-5 justify-between">
-        <div className="space-y-6">
+      <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 bg-[#111420] border-r border-[#262C42] px-4 py-5 justify-between overflow-y-auto">
+        <div className="space-y-4">
           <div className="flex items-center gap-3 px-2">
             <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-linear-to-br from-rose-500 via-pink-600 to-indigo-700 text-white border border-rose-400/30 shadow-md shadow-rose-950/60 shrink-0">
               <Sparkles className="w-5 h-5" />
@@ -80,9 +128,7 @@ export default function AppShell({ user, children }: Props) {
                 Ledger Book
               </h2>
               <p className="text-[11px] font-medium text-slate-400">
-                {user.role === "ADMIN"
-                  ? "Admin Control Console"
-                  : "Inventory & POS Suite"}
+                {user.role === "ADMIN" ? t.appSubtitleAdmin : t.appSubtitleUser}
               </p>
             </div>
           </div>
@@ -112,7 +158,39 @@ export default function AppShell({ user, children }: Props) {
             </div>
           </div>
 
-          <nav className="space-y-1.5">
+          {/* Bilingual Toggle (Myanmar / English) */}
+          <div className="flex items-center justify-between rounded-2xl bg-[#0E111B] border border-[#252B42] px-3 py-2">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-400">
+              <Languages className="w-3.5 h-3.5 text-rose-400" />
+              <span>Language</span>
+            </span>
+            <div className="inline-flex rounded-xl bg-[#171B2B] p-0.5 border border-[#2C334D]">
+              <button
+                type="button"
+                onClick={() => setLang("my")}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all ${
+                  lang === "my"
+                    ? "bg-rose-600 text-white shadow-sm"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                မြန်မာ
+              </button>
+              <button
+                type="button"
+                onClick={() => setLang("en")}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all ${
+                  lang === "en"
+                    ? "bg-rose-600 text-white shadow-sm"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                EN
+              </button>
+            </div>
+          </div>
+
+          <nav className="space-y-1">
             {navItems.map((item) => {
               const Icon = item.icon;
               const active =
@@ -130,54 +208,63 @@ export default function AppShell({ user, children }: Props) {
                   }`}
                 >
                   <Icon
-                    className={`w-4 h-4 transition-transform duration-200 ${
+                    className={`w-4 h-4 shrink-0 transition-transform duration-200 ${
                       active
                         ? "text-rose-400"
                         : "text-slate-500 group-hover:text-rose-400 group-hover:scale-110"
                     }`}
                   />
-                  <span>{item.label}</span>
-                  {active && (
-                    <span className="ml-auto h-2 w-2 rounded-full bg-rose-400 shadow-[0_0_8px_#fb7185]" />
-                  )}
+                  <span className="truncate">{item.label}</span>
+                  <SidebarLinkIndicator active={active} />
                 </Link>
               );
             })}
           </nav>
         </div>
 
-        <div className="pb-12 md:pb-10">
+        <div className="pt-4 pb-6">
           <button
             type="button"
             onClick={() => setSignOutOpen(true)}
             className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-sm font-semibold text-rose-300 bg-[#171B2B] hover:bg-rose-500/20 hover:text-rose-200 border border-[#2C334D] hover:border-rose-500/50 transition-all duration-200"
           >
-            <LogOut className="w-4 h-4" />
-            <span>Sign Out</span>
+            <LogOut className="w-4 h-4 shrink-0" />
+            <span>{t.signOut}</span>
           </button>
         </div>
       </aside>
 
       {/* Main Content Area */}
       <div className="flex-1 md:pl-64 pb-24 md:pb-10 bg-[#0B0D14]">
-        <header className="md:hidden sticky top-0 z-20 bg-[#111420]/95 backdrop-blur-xl border-b border-[#262C42] px-4 py-3 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-linear-to-br from-rose-500 to-indigo-700 text-white border border-rose-400/30">
+        <header className="md:hidden sticky top-0 z-20 bg-[#111420]/95 backdrop-blur-xl border-b border-[#262C42] px-3 py-2.5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-linear-to-br from-rose-500 to-indigo-700 text-white border border-rose-400/30 shrink-0">
               <Sparkles className="w-4 h-4" />
             </div>
-            <div>
-              <h1 className="font-bold text-sm text-slate-100">Ledger Book</h1>
-              <p className="text-[11px] text-slate-400">
-                {user.name} • {user.role}
-              </p>
+            <div className="min-w-0">
+              <h1 className="font-bold text-xs text-slate-100 truncate">
+                Ledger Book
+              </h1>
+              <p className="text-[10px] text-slate-400 truncate">{user.name}</p>
             </div>
           </div>
+
           <div className="flex items-center gap-1 shrink-0">
+            {/* Mobile Bilingual Pill */}
+            <button
+              type="button"
+              onClick={() => setLang(lang === "my" ? "en" : "my")}
+              className="px-2 py-1.5 rounded-xl bg-[#171B2B] border border-[#2C334D] text-[10px] font-bold text-rose-300"
+              title="Switch Language"
+            >
+              {lang === "my" ? "EN" : "မြန်မာ"}
+            </button>
+
             {user.role === "USER" && (
               <>
                 <Link
                   href="/cashbook"
-                  className={`px-2 py-1 rounded-xl border flex flex-col items-center justify-center transition-colors ${
+                  className={`px-1.5 py-1 rounded-xl border flex flex-col items-center justify-center transition-colors ${
                     pathname === "/cashbook"
                       ? "bg-rose-500/20 text-rose-300 border-rose-500/45"
                       : "bg-[#171B2B] text-slate-300 hover:text-white border-[#2C334D]"
@@ -191,7 +278,7 @@ export default function AppShell({ user, children }: Props) {
 
                 <Link
                   href="/expenses"
-                  className={`px-2 py-1 rounded-xl border flex flex-col items-center justify-center transition-colors ${
+                  className={`px-1.5 py-1 rounded-xl border flex flex-col items-center justify-center transition-colors ${
                     pathname === "/expenses"
                       ? "bg-rose-500/20 text-rose-300 border-rose-500/45"
                       : "bg-[#171B2B] text-slate-300 hover:text-white border-[#2C334D]"
@@ -205,7 +292,7 @@ export default function AppShell({ user, children }: Props) {
 
                 <Link
                   href="/reports"
-                  className={`px-2 py-1 rounded-xl border flex flex-col items-center justify-center transition-colors ${
+                  className={`px-1.5 py-1 rounded-xl border flex flex-col items-center justify-center transition-colors ${
                     pathname === "/reports"
                       ? "bg-rose-500/20 text-rose-300 border-rose-500/45"
                       : "bg-[#171B2B] text-slate-300 hover:text-white border-[#2C334D]"
@@ -219,7 +306,7 @@ export default function AppShell({ user, children }: Props) {
 
                 <Link
                   href="/settings"
-                  className={`px-2 py-1 rounded-xl border flex flex-col items-center justify-center transition-colors ${
+                  className={`px-1.5 py-1 rounded-xl border flex flex-col items-center justify-center transition-colors ${
                     pathname === "/settings"
                       ? "bg-rose-500/20 text-rose-300 border-rose-500/45"
                       : "bg-[#171B2B] text-slate-300 hover:text-white border-[#2C334D]"
@@ -237,9 +324,9 @@ export default function AppShell({ user, children }: Props) {
               type="button"
               onClick={() => setSignOutOpen(true)}
               title="Sign Out"
-              className="ml-1 p-2 rounded-xl bg-[#171B2B] hover:bg-rose-500/15 text-slate-400 hover:text-rose-300 border border-[#2C334D] transition-colors"
+              className="p-2 rounded-xl bg-[#171B2B] hover:bg-rose-500/15 text-slate-400 hover:text-rose-300 border border-[#2C334D] transition-colors"
             >
-              <LogOut className="w-4 h-4" />
+              <LogOut className="w-3.5 h-3.5" />
             </button>
           </div>
         </header>
@@ -254,7 +341,6 @@ export default function AppShell({ user, children }: Props) {
         } px-1 py-1.5`}
       >
         {mobileItems.map((item) => {
-          const Icon = item.icon;
           const active =
             item.href === "/"
               ? pathname === "/"
@@ -263,26 +349,18 @@ export default function AppShell({ user, children }: Props) {
             <Link
               key={item.href}
               href={item.href}
-              className={`flex flex-col items-center justify-center py-1 rounded-xl text-[11px] font-medium transition-all ${
+              className={`flex flex-col items-center justify-center py-1 px-0.5 rounded-xl text-[10px] font-medium transition-all ${
                 active ? "text-white font-semibold" : "text-slate-400"
               }`}
             >
-              <div
-                className={`p-1.5 rounded-xl mb-0.5 border transition-colors ${
-                  active
-                    ? "bg-rose-500/20 text-rose-400 border-rose-500/40"
-                    : "border-transparent"
-                }`}
-              >
-                <Icon className="w-4 h-4" />
-              </div>
-              {item.label}
+              <MobileBottomNavIcon icon={item.icon} active={active} />
+              <span className="truncate max-w-full">{item.label}</span>
             </Link>
           );
         })}
       </nav>
 
-      {/* Sign Out Confirmation Popup Box (Desktop & Mobile) */}
+      {/* Sign Out Confirmation Popup Box */}
       {signOutOpen && (
         <div
           className="fixed inset-0 z-100 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in"
@@ -299,10 +377,10 @@ export default function AppShell({ user, children }: Props) {
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-white">
-                    အကောင့်မှ ထွက်မည်လား?
+                    {t.signOutTitle}
                   </h3>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    @{user.username} အကောင့်မှ Sign Out လုပ်ရန် သေချာပါသလား?
+                    {t.signOutDesc} @{user.username}
                   </p>
                 </div>
               </div>
@@ -324,22 +402,19 @@ export default function AppShell({ user, children }: Props) {
                 onClick={() => setSignOutOpen(false)}
                 className="py-2.5 px-4 rounded-2xl bg-[#0E111B] hover:bg-[#1E2438] text-xs font-semibold text-slate-300 border border-[#2B324B] transition-all"
               >
-                မထွက်ပါ (Cancel)
+                {t.cancel}
               </button>
 
-              <button
+              <SubmitButton
                 type="button"
-                disabled={isSigningOut}
+                loading={isSigningOut}
+                loadingText={t.signingOut}
                 onClick={handleConfirmSignOut}
-                className="py-2.5 px-4 rounded-2xl bg-linear-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 disabled:opacity-60 text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 shadow-lg shadow-rose-950/50 transition-all"
+                className="py-2.5 px-4"
               >
-                {isSigningOut ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <LogOut className="w-4 h-4" />
-                )}
-                <span>ထွက်မည် (Sign Out)</span>
-              </button>
+                <LogOut className="w-4 h-4" />
+                <span>{t.confirmSignOut}</span>
+              </SubmitButton>
             </div>
           </div>
         </div>

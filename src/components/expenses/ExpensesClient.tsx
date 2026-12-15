@@ -9,6 +9,7 @@ import {
 import BottomDrawer from "@/components/shared/BottomDrawer";
 import DatePicker from "@/components/shared/DatePicker";
 import PaymentMethodPicker from "@/components/shared/PaymentMethodPicker";
+import { SubmitButton } from "@/components/ui/SubmitButton";
 import {
   formatMMK,
   getPaymentMethodMeta,
@@ -58,6 +59,7 @@ export default function ExpensesClient({
 
   function handleCreate(e: React.FormEvent) {
     e.preventDefault();
+    if (isPending) return;
     startTransition(async () => {
       const res = await createExpenseAction({
         date,
@@ -258,13 +260,12 @@ export default function ExpensesClient({
             className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
           />
 
-          <button
-            type="submit"
-            disabled={isPending}
-            className="w-full py-3 bg-linear-to-r from-rose-600 to-pink-600 text-white font-semibold rounded-2xl"
+          <SubmitButton
+            loading={isPending}
+            loadingText="အသုံးစရိတ် သိမ်းနေပါသည်..."
           >
             Save Expense
-          </button>
+          </SubmitButton>
         </form>
       </BottomDrawer>
     </div>

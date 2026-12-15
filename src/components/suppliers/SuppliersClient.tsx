@@ -11,6 +11,7 @@ import {
 import BottomDrawer from "@/components/shared/BottomDrawer";
 import DatePicker from "@/components/shared/DatePicker";
 import PaymentMethodPicker from "@/components/shared/PaymentMethodPicker";
+import { SubmitButton } from "@/components/ui/SubmitButton";
 import { formatMMK, type PaymentMethodValue } from "@/lib/constants";
 import {
   Truck,
@@ -81,6 +82,7 @@ export default function SuppliersClient({
 
   function handleCreate(e: React.FormEvent) {
     e.preventDefault();
+    if (isPending) return;
     startTransition(async () => {
       const res = await createSupplierAction({
         name,
@@ -103,7 +105,7 @@ export default function SuppliersClient({
 
   function handlePay(e: React.FormEvent) {
     e.preventDefault();
-    if (!payTarget) return;
+    if (!payTarget || isPending) return;
     startTransition(async () => {
       const res = await createSupplierPaymentAction({
         supplierId: payTarget.id,
@@ -370,13 +372,12 @@ export default function SuppliersClient({
             className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100 focus:outline-none focus:border-rose-500"
           />
 
-          <button
-            type="submit"
-            disabled={isPending}
-            className="w-full py-3 bg-linear-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white font-semibold rounded-2xl transition-all"
+          <SubmitButton
+            loading={isPending}
+            loadingText="ပေးသွင်းသူစာရင်း သိမ်းနေပါသည်..."
           >
             Save Supplier
-          </button>
+          </SubmitButton>
         </form>
       </BottomDrawer>
 
@@ -430,13 +431,13 @@ export default function SuppliersClient({
             className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100 focus:outline-none focus:border-rose-500"
           />
 
-          <button
-            type="submit"
-            disabled={isPending}
-            className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-2xl transition-all"
+          <SubmitButton
+            variant="emerald"
+            loading={isPending}
+            loadingText="ငွေပေးချေမှု သိမ်းနေပါသည်..."
           >
             Save Supplier Payment
-          </button>
+          </SubmitButton>
         </form>
       </BottomDrawer>
     </div>

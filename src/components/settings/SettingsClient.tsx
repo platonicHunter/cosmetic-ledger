@@ -8,6 +8,7 @@ import {
   updateAccountingLockAction,
 } from "@/actions/settings.actions";
 import { exportAccountingExcelAction } from "@/actions/export.actions";
+import { SubmitButton } from "@/components/ui/SubmitButton";
 import {
   Store,
   Phone,
@@ -69,6 +70,7 @@ export default function SettingsClient({
 
   function handleSaveProfile(e: React.FormEvent) {
     e.preventDefault();
+    if (isPending) return;
     startTransition(async () => {
       const res = await updateShopProfileAction({
         name,
@@ -85,6 +87,7 @@ export default function SettingsClient({
   }
 
   async function handleExportExcel() {
+    if (exporting) return;
     setExporting(true);
     try {
       const res = await exportAccountingExcelAction({
@@ -117,6 +120,7 @@ export default function SettingsClient({
   }
 
   function handleLockLastMonth() {
+    if (isPending) return;
     const [y, m] = todayISO.split("-").map(Number);
     const lastDayPrevMonth = new Date(Date.UTC(y, m - 1, 0))
       .toISOString()
@@ -136,6 +140,7 @@ export default function SettingsClient({
 
   function handleChangePassword(e: React.FormEvent) {
     e.preventDefault();
+    if (isPending) return;
     if (newPassword !== confirmNewPassword) {
       toast.error("New passwords do not match");
       return;
@@ -420,18 +425,15 @@ export default function SettingsClient({
             </div>
           </div>
 
-          <button
-            type="submit"
-            disabled={isPending}
-            className="px-5 py-2.5 bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 disabled:opacity-50 text-white text-sm font-semibold rounded-2xl inline-flex items-center gap-2 transition-all"
+          <SubmitButton
+            fullWidth={false}
+            loading={isPending}
+            loadingText="ဆက်တင်များ သိမ်းနေပါသည်..."
+            className="py-2.5"
           >
-            {isPending ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <CheckCircle2 className="w-4 h-4" />
-            )}
+            <CheckCircle2 className="w-4 h-4" />
             <span>Save Shop Settings</span>
-          </button>
+          </SubmitButton>
         </form>
 
         {/* Live Mini Voucher Preview */}
@@ -572,13 +574,15 @@ export default function SettingsClient({
           </div>
         </div>
 
-        <button
-          type="submit"
-          disabled={isPending}
-          className="px-5 py-2.5 bg-[#0F121D] hover:bg-[#232940] text-slate-100 border border-[#2C334D] text-sm font-semibold rounded-2xl transition-all"
+        <SubmitButton
+          variant="secondary"
+          fullWidth={false}
+          loading={isPending}
+          loadingText="စကားဝှက် ပြောင်းနေပါသည်..."
+          className="py-2.5"
         >
           Update Password
-        </button>
+        </SubmitButton>
       </form>
     </div>
   );

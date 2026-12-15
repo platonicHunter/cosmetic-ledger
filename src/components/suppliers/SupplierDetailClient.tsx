@@ -11,6 +11,7 @@ import {
 import BottomDrawer from "@/components/shared/BottomDrawer";
 import DatePicker from "@/components/shared/DatePicker";
 import PaymentMethodPicker from "@/components/shared/PaymentMethodPicker";
+import { SubmitButton } from "@/components/ui/SubmitButton";
 import {
   formatMMK,
   getPaymentMethodMeta,
@@ -75,6 +76,7 @@ export default function SupplierDetailClient({
 
   function handleUpdate(e: React.FormEvent) {
     e.preventDefault();
+    if (isPending) return;
     startTransition(async () => {
       const res = await updateSupplierAction(supplier.id, {
         name,
@@ -93,6 +95,7 @@ export default function SupplierDetailClient({
 
   function handlePay(e: React.FormEvent) {
     e.preventDefault();
+    if (isPending) return;
     startTransition(async () => {
       const res = await createSupplierPaymentAction({
         supplierId: supplier.id,
@@ -320,13 +323,12 @@ export default function SupplierDetailClient({
             onChange={(e) => setNote(e.target.value)}
             className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
           />
-          <button
-            type="submit"
-            disabled={isPending}
-            className="w-full py-3 bg-linear-to-r from-rose-600 to-pink-600 text-white font-semibold rounded-2xl"
+          <SubmitButton
+            loading={isPending}
+            loadingText="ပြင်ဆင်သိမ်းဆည်းနေပါသည်..."
           >
             Save Changes
-          </button>
+          </SubmitButton>
         </form>
       </BottomDrawer>
 
@@ -367,13 +369,13 @@ export default function SupplierDetailClient({
             onChange={(e) => setPayNote(e.target.value)}
             className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
           />
-          <button
-            type="submit"
-            disabled={isPending}
-            className="w-full py-3 bg-emerald-600 text-white font-semibold rounded-2xl"
+          <SubmitButton
+            variant="emerald"
+            loading={isPending}
+            loadingText="ငွေပေးချေမှု သိမ်းနေပါသည်..."
           >
             Save Payment
-          </button>
+          </SubmitButton>
         </form>
       </BottomDrawer>
     </div>
