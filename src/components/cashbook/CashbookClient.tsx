@@ -168,7 +168,7 @@ export default function CashbookClient({
 
       {/* Total Liquid Cash Banner + 4 Wallet Cards */}
       <div className="space-y-3.5 animate-fade-up delay-75">
-        <div className="bg-gradient-to-r from-[#171B2B] to-[#1F243A] border border-[#2F3754] rounded-3xl p-5 flex items-center justify-between">
+        <div className="bg-linear-to-r from-[#171B2B] to-[#1F243A] border border-[#2F3754] rounded-3xl p-5 flex items-center justify-between">
           <div className="flex items-center gap-3.5">
             <div className="p-3 rounded-2xl bg-rose-500/15 border border-rose-500/35 text-rose-400">
               <Landmark className="w-6 h-6" />

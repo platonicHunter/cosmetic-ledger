@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { logoutAction } from "@/actions/auth.actions";
 import { SubmitButton } from "@/components/ui/SubmitButton";
 import { useLanguage } from "@/lib/i18n";
+import MobileMenuDrawer, { type AppNavItem } from "./MobileMenuDrawer";
 import {
   Sparkles,
   LayoutDashboard,
@@ -22,6 +23,7 @@ import {
   Settings,
   BarChart3,
   X,
+  Menu,
   Loader2,
   Languages,
 } from "lucide-react";
@@ -75,10 +77,11 @@ export default function AppShell({ user, children }: Props) {
   const pathname = usePathname();
   const router = useRouter();
   const { lang, setLang, t } = useLanguage();
+  const [menuOpen, setMenuOpen] = useState(false);
   const [signOutOpen, setSignOutOpen] = useState(false);
   const [isSigningOut, startSignOut] = useTransition();
 
-  const navItems =
+  const navItems: AppNavItem[] =
     user.role === "ADMIN"
       ? [
           { href: "/", label: t.navOverview, icon: LayoutDashboard },
@@ -103,6 +106,11 @@ export default function AppShell({ user, children }: Props) {
         ];
 
   const mobileItems = navItems.slice(0, 5);
+  const mobileDrawerItems = user.role === "USER" ? navItems.slice(5) : navItems;
+  const isDrawerRouteActive =
+    user.role === "USER" &&
+    mobileDrawerItems.some((item) => pathname.startsWith(item.href));
+
   const initials = user.name.slice(0, 2).toUpperCase();
 
   function handleConfirmSignOut() {
@@ -238,117 +246,61 @@ export default function AppShell({ user, children }: Props) {
 
       {/* Main Content Area */}
       <div className="flex-1 md:pl-64 pb-24 md:pb-10 bg-[#0B0D14]">
-        <header className="md:hidden sticky top-0 z-20 bg-[#111420]/95 backdrop-blur-xl border-b border-[#262C42] px-3 py-2.5 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-linear-to-br from-rose-500 to-indigo-700 text-white border border-rose-400/30 shrink-0">
+        <header className="md:hidden sticky top-0 z-20 bg-[#111420]/95 backdrop-blur-xl border-b border-[#262C42] px-3.5 py-2.5 flex items-center justify-between gap-3">
+          <Link href="/" className="flex items-center gap-2.5 min-w-0 flex-1">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-linear-to-br from-rose-500 via-pink-600 to-indigo-700 text-white border border-rose-400/30 shadow-sm shadow-rose-950/50 shrink-0">
               <Sparkles className="w-4 h-4" />
             </div>
-            <div className="min-w-0">
-              <h1 className="font-bold text-xs text-slate-100 truncate">
+            <div className="min-w-0 leading-tight">
+              <h1 className="font-bold text-sm text-slate-100 truncate">
                 Ledger Book
               </h1>
-              <p className="text-[10px] text-slate-400 truncate">{user.name}</p>
+              <p className="text-[11px] text-slate-400 truncate">{user.name}</p>
             </div>
-          </div>
+          </Link>
 
-          <div className="flex items-center gap-1 shrink-0">
-            {/* Mobile Bilingual Pill */}
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setLang(lang === "my" ? "en" : "my")}
-              className="px-2 py-1.5 rounded-xl bg-[#171B2B] border border-[#2C334D] text-[10px] font-bold text-rose-300"
+              className="px-2.5 py-1.5 rounded-xl bg-[#171B2B] border border-[#2C334D] text-[11px] font-bold text-rose-300 active:scale-95 transition-transform"
               title="Switch Language"
             >
               {lang === "my" ? "EN" : "မြန်မာ"}
             </button>
 
-            {user.role === "USER" && (
-              <>
-                <Link
-                  href="/suppliers"
-                  className={`px-1.5 py-1 rounded-xl border flex flex-col items-center justify-center transition-colors ${
-                    pathname.startsWith("/suppliers")
-                      ? "bg-rose-500/20 text-rose-300 border-rose-500/45"
-                      : "bg-[#171B2B] text-slate-300 hover:text-white border-[#2C334D]"
-                  }`}
-                >
-                  <Truck className="w-3.5 h-3.5" />
-                  <span className="text-[9px] font-semibold leading-tight mt-0.5">
-                    Sup
-                  </span>
-                </Link>
-
-                <Link
-                  href="/cashbook"
-                  className={`px-1.5 py-1 rounded-xl border flex flex-col items-center justify-center transition-colors ${
-                    pathname === "/cashbook"
-                      ? "bg-rose-500/20 text-rose-300 border-rose-500/45"
-                      : "bg-[#171B2B] text-slate-300 hover:text-white border-[#2C334D]"
-                  }`}
-                >
-                  <Landmark className="w-3.5 h-3.5" />
-                  <span className="text-[9px] font-semibold leading-tight mt-0.5">
-                    Cash
-                  </span>
-                </Link>
-
-                <Link
-                  href="/expenses"
-                  className={`px-1.5 py-1 rounded-xl border flex flex-col items-center justify-center transition-colors ${
-                    pathname === "/expenses"
-                      ? "bg-rose-500/20 text-rose-300 border-rose-500/45"
-                      : "bg-[#171B2B] text-slate-300 hover:text-white border-[#2C334D]"
-                  }`}
-                >
-                  <Receipt className="w-3.5 h-3.5" />
-                  <span className="text-[9px] font-semibold leading-tight mt-0.5">
-                    Exp
-                  </span>
-                </Link>
-
-                <Link
-                  href="/reports"
-                  className={`px-1.5 py-1 rounded-xl border flex flex-col items-center justify-center transition-colors ${
-                    pathname === "/reports"
-                      ? "bg-rose-500/20 text-rose-300 border-rose-500/45"
-                      : "bg-[#171B2B] text-slate-300 hover:text-white border-[#2C334D]"
-                  }`}
-                >
-                  <BarChart3 className="w-3.5 h-3.5" />
-                  <span className="text-[9px] font-semibold leading-tight mt-0.5">
-                    P&amp;L
-                  </span>
-                </Link>
-
-                <Link
-                  href="/settings"
-                  className={`px-1.5 py-1 rounded-xl border flex flex-col items-center justify-center transition-colors ${
-                    pathname === "/settings"
-                      ? "bg-rose-500/20 text-rose-300 border-rose-500/45"
-                      : "bg-[#171B2B] text-slate-300 hover:text-white border-[#2C334D]"
-                  }`}
-                >
-                  <Settings className="w-3.5 h-3.5" />
-                  <span className="text-[9px] font-semibold leading-tight mt-0.5">
-                    Set
-                  </span>
-                </Link>
-              </>
-            )}
-
             <button
               type="button"
-              onClick={() => setSignOutOpen(true)}
-              title="Sign Out"
-              className="p-2 rounded-xl bg-[#171B2B] hover:bg-rose-500/15 text-slate-400 hover:text-rose-300 border border-[#2C334D] transition-colors"
+              onClick={() => setMenuOpen(true)}
+              aria-label="Open menu"
+              className={`relative flex h-9 w-9 items-center justify-center rounded-xl border active:scale-95 transition-all ${
+                isDrawerRouteActive
+                  ? "bg-rose-500/20 text-rose-300 border-rose-500/45"
+                  : "bg-[#171B2B] text-slate-200 border-[#2C334D]"
+              }`}
             >
-              <LogOut className="w-3.5 h-3.5" />
+              <Menu className="w-4.5 h-4.5" />
+              {isDrawerRouteActive && (
+                <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-rose-400 shadow-[0_0_6px_#fb7185]" />
+              )}
             </button>
           </div>
         </header>
 
         <main className="p-4 sm:p-8">{children}</main>
       </div>
+
+      {/* Extracted Mobile Menu Drawer */}
+      <MobileMenuDrawer
+        open={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        onSignOutClick={() => setSignOutOpen(true)}
+        user={user}
+        items={mobileDrawerItems}
+        pathname={pathname}
+        lang={lang}
+        signOutLabel={t.signOut}
+      />
 
       {/* Mobile Bottom Navigation */}
       <nav

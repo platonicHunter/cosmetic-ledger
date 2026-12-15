@@ -219,7 +219,7 @@ export default function ReceiptVoucherModal({
             type="button"
             disabled={savingImage}
             onClick={handleDownloadPng}
-            className="py-3 px-4 rounded-2xl bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-all"
+            className="py-3 px-4 rounded-2xl bg-linear-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 transition-all"
           >
             {savingImage ? (
               <Loader2 className="w-4 h-4 animate-spin" />

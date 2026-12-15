@@ -86,7 +86,7 @@ export default function VoucherCard({ voucher, onClose }: Props) {
           {/* Header */}
           <div className="flex items-start justify-between border-b border-[#252B42] pb-3.5">
             <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-rose-500 to-indigo-700 text-white">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-linear-to-br from-rose-500 to-indigo-700 text-white">
                 <Sparkles className="w-4 h-4" />
               </div>
               <div>

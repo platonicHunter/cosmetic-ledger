@@ -405,7 +405,7 @@ export default function PosClient({
 
               <div className="flex items-center justify-between gap-2">
                 {/* Qty Stepper */}
-                <div className="inline-flex items-center gap-1 bg-[#171B2B] border border-[#2C334D] rounded-xl p-0.5">
+                <div className="inline-flex items-center gap-1 bg-[#171B2B] border border-[#2C334D] rounded-xl p-0.5 shrink-0">
                   <button
                     type="button"
                     onClick={() =>
@@ -430,7 +430,7 @@ export default function PosClient({
                 </div>
 
                 {/* Editable Unit Price */}
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 min-w-0">
                   <input
                     type="number"
                     min={0}
@@ -441,9 +441,9 @@ export default function PosClient({
                         Number(e.target.value) || 0,
                       )
                     }
-                    className="w-24 px-2 py-1 rounded-xl bg-[#171B2B] border border-[#2C334D] font-mono text-xs text-right text-slate-100"
+                    className="w-20 sm:w-24 px-2 py-1 rounded-xl bg-[#171B2B] border border-[#2C334D] font-mono text-xs text-right text-slate-100"
                   />
-                  <span className="font-mono text-xs font-bold text-emerald-300 min-w-[72px] text-right">
+                  <span className="font-mono text-xs font-bold text-emerald-300 min-w-16 text-right truncate">
                     {formatMMK(item.quantity * item.unitPrice)}
                   </span>
                 </div>
@@ -639,19 +639,19 @@ export default function PosClient({
         </div>
 
         {/* Retail / Wholesale Switcher + Last Voucher Shortcut */}
-        <div className="flex items-center gap-2 self-start sm:self-auto">
+        <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none [&::-webkit-scrollbar]:hidden">
           {lastCompletedVoucher && (
             <button
               type="button"
               onClick={() => setLastCompletedVoucher({ ...lastCompletedVoucher })}
-              className="px-3 py-2 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 text-xs font-semibold inline-flex items-center gap-1.5"
+              className="px-3 py-2 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0"
             >
               <Receipt className="w-3.5 h-3.5" />
               <span>{t.lastVoucher}</span>
             </button>
           )}
 
-          <div className="inline-flex p-1 rounded-2xl bg-[#111420] border border-[#262C42]">
+          <div className="inline-flex p-1 rounded-2xl bg-[#111420] border border-[#262C42] shrink-0">
             <button
               type="button"
               onClick={() => handleSwitchPriceTier("RETAIL")}
@@ -707,9 +707,9 @@ export default function PosClient({
             </button>
           </div>
 
-          {/* Category Filter Pills */}
+          {/* Category Filter Pills (Scrollbar Hidden) */}
           {categories.length > 0 && (
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none [&::-webkit-scrollbar]:hidden">
               <button
                 type="button"
                 onClick={() => setCategoryFilter("ALL")}
@@ -759,7 +759,7 @@ export default function PosClient({
                     type="button"
                     disabled={isOut}
                     onClick={() => addProductToCart(p)}
-                    className={`relative text-left p-3.5 rounded-2xl border transition-all active:scale-[0.98] flex flex-col justify-between min-h-[112px] ${
+                    className={`relative text-left p-3.5 rounded-2xl border transition-all active:scale-[0.98] flex flex-col justify-between min-h-28 ${
                       isOut
                         ? "bg-[#121521] border-[#22273B] opacity-50 cursor-not-allowed"
                         : inCartQty > 0
@@ -779,7 +779,7 @@ export default function PosClient({
                       </p>
                       <div className="flex flex-wrap items-center gap-1 text-[10px] text-slate-400">
                         {p.categoryName && (
-                          <span className="truncate max-w-[90px]">
+                          <span className="truncate max-w-22.5">
                             {p.categoryName}
                           </span>
                         )}
@@ -853,7 +853,7 @@ export default function PosClient({
 
       {/* MOBILE: Sticky Bottom Cart Bar */}
       {cart.length > 0 && (
-        <div className="lg:hidden fixed bottom-16 inset-x-3 z-20">
+        <div className="lg:hidden fixed bottom-18 inset-x-3 z-20">
           <button
             type="button"
             onClick={() => setMobileCartOpen(true)}

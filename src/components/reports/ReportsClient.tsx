@@ -181,7 +181,7 @@ export default function ReportsClient({ report }: { report: PnLReportData }) {
             type="button"
             disabled={isPending}
             onClick={() => applyRange(from, to)}
-            className="col-span-2 sm:col-span-1 w-full h-10 px-4 rounded-2xl bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all"
+            className="col-span-2 sm:col-span-1 w-full h-10 px-4 rounded-2xl bg-linear-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all"
           >
             {isPending ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -197,8 +197,8 @@ export default function ReportsClient({ report }: { report: PnLReportData }) {
       <div
         className={`rounded-3xl border p-5 sm:p-6 flex items-center justify-between gap-4 animate-fade-up delay-150 ${
           isProfit
-            ? "bg-gradient-to-r from-[#132524] via-[#171B2B] to-[#171B2B] border-emerald-500/45"
-            : "bg-gradient-to-r from-[#2A1522] via-[#171B2B] to-[#171B2B] border-rose-500/45"
+            ? "bg-linear-to-r from-[#132524] via-[#171B2B] to-[#171B2B] border-emerald-500/45"
+            : "bg-linear-to-r from-[#2A1522] via-[#171B2B] to-[#171B2B] border-rose-500/45"
         }`}
       >
         <div className="space-y-1">
