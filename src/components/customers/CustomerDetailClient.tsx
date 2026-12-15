@@ -8,6 +8,7 @@ import {
   createCustomerPaymentAction,
   deleteCustomerPaymentAction,
 } from "@/actions/customer.actions";
+import { useLanguage } from "@/lib/i18n";
 import BottomDrawer from "@/components/shared/BottomDrawer";
 import DatePicker from "@/components/shared/DatePicker";
 import PaymentMethodPicker from "@/components/shared/PaymentMethodPicker";
@@ -86,6 +87,9 @@ export default function CustomerDetailClient({
   payments: PaymentRow[];
   todayISO: string;
 }) {
+  const { lang } = useLanguage();
+  const isMy = lang === "my";
+
   const [editOpen, setEditOpen] = useState(false);
   const [name, setName] = useState(customer.name);
   const [phone, setPhone] = useState(customer.phone ?? "");
@@ -118,8 +122,8 @@ export default function CustomerDetailClient({
       date: "0000-00-00",
       sortTime: "0000-00-00T00:00:00Z",
       kind: "OPENING",
-      title: "Opening Balance",
-      subtitle: "Brought forward",
+      title: isMy ? "ကနဦးလက်ကျန် အကြွေး" : "Opening Balance",
+      subtitle: isMy ? "ယခင်လက်ကျန် စာရင်း" : "Brought forward",
       taken: customer.openingBalance,
       paid: 0,
     });
@@ -131,7 +135,7 @@ export default function CustomerDetailClient({
       date: o.date,
       sortTime: o.createdAt,
       kind: "ORDER",
-      title: `Order #${o.id.slice(-5).toUpperCase()}`,
+      title: `${isMy ? "ဘောင်ချာ" : "Order"} #${o.id.slice(-5).toUpperCase()}`,
       subtitle: o.itemsSummary + (o.note ? ` • ${o.note}` : ""),
       taken: o.totalAmount,
       paid: !o.hasLinkedPayments ? o.paidAmount : 0,
@@ -144,7 +148,13 @@ export default function CustomerDetailClient({
       date: p.date,
       sortTime: p.createdAt,
       kind: "PAYMENT",
-      title: p.orderId ? "Order Payment" : "Payment Received",
+      title: p.orderId
+        ? isMy
+          ? "ဘောင်ချာ ငွေပေးချေမှု"
+          : "Order Payment"
+        : isMy
+          ? "ငွေလက်ခံရရှိမှု"
+          : "Payment Received",
       subtitle: p.note || undefined,
       taken: 0,
       paid: p.amount,
@@ -167,6 +177,12 @@ export default function CustomerDetailClient({
     })
     .reverse();
 
+  function getStatusLabel(status: string) {
+    if (status === "PAID") return isMy ? "ငွေချေပြီး" : "PAID";
+    if (status === "PARTIAL") return isMy ? "တစ်ဝက်ပေး" : "PARTIAL";
+    return isMy ? "အကြွေး" : "UNPAID";
+  }
+
   function handleUpdate(e: React.FormEvent) {
     e.preventDefault();
     if (isPending) return;
@@ -179,7 +195,9 @@ export default function CustomerDetailClient({
       });
       if (res?.error) toast.error(res.error);
       else {
-        toast.success("Customer updated");
+        toast.success(
+          isMy ? "ပြင်ဆင်သိမ်းဆည်းပြီးပါပြီ" : "Customer updated",
+        );
         setEditOpen(false);
       }
     });
@@ -198,7 +216,9 @@ export default function CustomerDetailClient({
       });
       if (res?.error) toast.error(res.error);
       else {
-        toast.success("Payment recorded");
+        toast.success(
+          isMy ? "ငွေလက်ခံစာရင်း သိမ်းပြီးပါပြီ" : "Payment recorded",
+        );
         setPayOpen(false);
         setPayAmount("");
         setPayNote("");
@@ -216,7 +236,9 @@ export default function CustomerDetailClient({
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hover:text-rose-300 transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to Customers</span>
+            <span>
+              {isMy ? "ဝယ်သူများ စာရင်းသို့" : "Back to Customers"}
+            </span>
           </Link>
           <h1 className="text-2xl font-bold text-white">{customer.name}</h1>
           <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400">
@@ -238,7 +260,7 @@ export default function CustomerDetailClient({
             className="rounded-2xl bg-[#171B2B] hover:bg-[#1F253B] text-slate-200 border-[#2C334D]"
           >
             <Pencil className="w-3.5 h-3.5 mr-1.5" />
-            Edit
+            {isMy ? "ပြင်ဆင်မည်" : "Edit"}
           </Button>
           <Button
             type="button"
@@ -252,7 +274,7 @@ export default function CustomerDetailClient({
             className="rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white"
           >
             <Wallet className="w-3.5 h-3.5 mr-1.5" />
-            Receive Payment
+            {isMy ? "ငွေလက်ခံမည်" : "Receive Payment"}
           </Button>
         </div>
       </div>
@@ -261,7 +283,9 @@ export default function CustomerDetailClient({
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 animate-fade-up delay-75">
         <Card className="bg-[#171B2B] border-[#2C334D] rounded-2xl">
           <CardContent className="p-4">
-            <p className="text-xs text-slate-400">Opening Balance</p>
+            <p className="text-xs text-slate-400">
+              {isMy ? "ကနဦးလက်ကျန်" : "Opening Balance"}
+            </p>
             <p className="font-mono text-base font-bold text-slate-200 mt-1">
               {formatMMK(customer.openingBalance)}
             </p>
@@ -269,7 +293,9 @@ export default function CustomerDetailClient({
         </Card>
         <Card className="bg-[#171B2B] border-[#2C334D] rounded-2xl">
           <CardContent className="p-4">
-            <p className="text-xs text-slate-400">Total Taken</p>
+            <p className="text-xs text-slate-400">
+              {isMy ? "ဝယ်ယူငွေ စုစုပေါင်း" : "Total Taken"}
+            </p>
             <p className="font-mono text-base font-bold text-white mt-1">
               {formatMMK(totalOrdered)}
             </p>
@@ -277,7 +303,9 @@ export default function CustomerDetailClient({
         </Card>
         <Card className="bg-[#171B2B] border-[#2C334D] rounded-2xl">
           <CardContent className="p-4">
-            <p className="text-xs text-slate-400">Total Paid</p>
+            <p className="text-xs text-slate-400">
+              {isMy ? "ပေးချေပြီးငွေ" : "Total Paid"}
+            </p>
             <p className="font-mono text-base font-bold text-emerald-300 mt-1">
               {formatMMK(totalPaid)}
             </p>
@@ -285,7 +313,9 @@ export default function CustomerDetailClient({
         </Card>
         <Card className="bg-[#171B2B] border-amber-500/45 rounded-2xl">
           <CardContent className="p-4">
-            <p className="text-xs text-slate-400">Remaining Due</p>
+            <p className="text-xs text-slate-400">
+              {isMy ? "လက်ကျန်အကြွေး" : "Remaining Due"}
+            </p>
             <p className="font-mono text-base font-bold text-amber-300 mt-1">
               {formatMMK(balanceDue)}
             </p>
@@ -303,19 +333,25 @@ export default function CustomerDetailClient({
             value="timeline"
             className="rounded-xl text-xs px-4 py-2 data-[state=active]:bg-[#1D2338] data-[state=active]:text-white"
           >
-            Day-by-Day Ledger ({timeline.length})
+            {isMy
+              ? `နေ့စဉ် စာရင်းရှင်းတမ်း (${timeline.length})`
+              : `Day-by-Day Ledger (${timeline.length})`}
           </TabsTrigger>
           <TabsTrigger
             value="orders"
             className="rounded-xl text-xs px-4 py-2 data-[state=active]:bg-[#1D2338] data-[state=active]:text-white"
           >
-            Orders ({orders.length})
+            {isMy
+              ? `အရောင်းဘောင်ချာများ (${orders.length})`
+              : `Orders (${orders.length})`}
           </TabsTrigger>
           <TabsTrigger
             value="payments"
             className="rounded-xl text-xs px-4 py-2 data-[state=active]:bg-[#1D2338] data-[state=active]:text-white"
           >
-            Payments ({payments.length})
+            {isMy
+              ? `ငွေပေးချေမှုများ (${payments.length})`
+              : `Payments (${payments.length})`}
           </TabsTrigger>
         </TabsList>
 
@@ -324,23 +360,29 @@ export default function CustomerDetailClient({
           <Card className="bg-[#171B2B] border-[#2C334D] rounded-3xl overflow-hidden">
             {timeline.length === 0 ? (
               <CardContent className="p-8 text-center text-sm text-slate-400">
-                No transactions yet.
+                {isMy
+                  ? "စာရင်းမှတ်တမ်း မရှိသေးပါ။"
+                  : "No transactions yet."}
               </CardContent>
             ) : (
               <div className="overflow-x-auto">
                 <Table>
                   <TableHeader>
                     <TableRow className="border-[#262C42] hover:bg-transparent">
-                      <TableHead className="text-slate-400">Date</TableHead>
-                      <TableHead className="text-slate-400">Details</TableHead>
-                      <TableHead className="text-right text-slate-400">
-                        Taken (+)
+                      <TableHead className="text-slate-400">
+                        {isMy ? "ရက်စွဲ" : "Date"}
+                      </TableHead>
+                      <TableHead className="text-slate-400">
+                        {isMy ? "အကြောင်းအရာ" : "Details"}
                       </TableHead>
                       <TableHead className="text-right text-slate-400">
-                        Paid (-)
+                        {isMy ? "ဝယ်ယူ (+)" : "Taken (+)"}
                       </TableHead>
                       <TableHead className="text-right text-slate-400">
-                        Balance
+                        {isMy ? "ပေးချေ (-)" : "Paid (-)"}
+                      </TableHead>
+                      <TableHead className="text-right text-slate-400">
+                        {isMy ? "လက်ကျန်" : "Balance"}
                       </TableHead>
                     </TableRow>
                   </TableHeader>
@@ -356,7 +398,9 @@ export default function CustomerDetailClient({
                         >
                           <TableCell className="whitespace-nowrap text-xs text-slate-300">
                             {row.date === "0000-00-00"
-                              ? "Opening"
+                              ? isMy
+                                ? "ကနဦး"
+                                : "Opening"
                               : formatDateShort(row.date)}
                           </TableCell>
                           <TableCell>
@@ -404,7 +448,9 @@ export default function CustomerDetailClient({
             {orders.length === 0 ? (
               <Card className="bg-[#171B2B] border-[#2C334D] rounded-3xl">
                 <CardContent className="p-8 text-center text-sm text-slate-400">
-                  No orders recorded for this customer.
+                  {isMy
+                    ? "ဤဝယ်သူအတွက် အရောင်းဘောင်ချာ မရှိသေးပါ။"
+                    : "No orders recorded for this customer."}
                 </CardContent>
               </Card>
             ) : (
@@ -429,7 +475,7 @@ export default function CustomerDetailClient({
                                 : "bg-rose-500/15 text-rose-300 border-rose-500/35"
                           }`}
                         >
-                          {o.status}
+                          {getStatusLabel(o.status)}
                         </Badge>
                       </div>
                       <p className="text-xs text-slate-400 mt-1">
@@ -441,7 +487,8 @@ export default function CustomerDetailClient({
                         {formatMMK(o.totalAmount)}
                       </p>
                       <p className="text-xs text-slate-400">
-                        Paid at sale: {formatMMK(o.paidAmount)}
+                        {isMy ? "ဝယ်စဉ်ပေးငွေ" : "Paid at sale"}:{" "}
+                        {formatMMK(o.paidAmount)}
                       </p>
                     </div>
                   </CardContent>
@@ -457,7 +504,9 @@ export default function CustomerDetailClient({
             {payments.length === 0 ? (
               <Card className="bg-[#171B2B] border-[#2C334D] rounded-3xl">
                 <CardContent className="p-8 text-center text-sm text-slate-400">
-                  No payments recorded yet.
+                  {isMy
+                    ? "ငွေပေးချေမှု မှတ်တမ်း မရှိသေးပါ။"
+                    : "No payments recorded yet."}
                 </CardContent>
               </Card>
             ) : (
@@ -493,14 +542,21 @@ export default function CustomerDetailClient({
                         variant="ghost"
                         disabled={isPending}
                         onClick={() => {
-                          if (!confirm("Void this payment entry?")) return;
+                          const msg = isMy
+                            ? "ဤငွေပေးချေမှု မှတ်တမ်းကို ပယ်ဖျက်ရန် သေချာပါသလား?"
+                            : "Void this payment entry?";
+                          if (!confirm(msg)) return;
                           startTransition(async () => {
                             const res = await deleteCustomerPaymentAction(p.id);
                             if (res?.error) toast.error(res.error);
-                            else toast.success("Payment voided");
+                            else
+                              toast.success(
+                                isMy ? "ပယ်ဖျက်ပြီးပါပြီ" : "Payment voided",
+                              );
                           });
                         }}
                         className="h-8 w-8 rounded-xl text-slate-400 hover:text-rose-400 hover:bg-rose-500/15"
+                        title={isMy ? "ပယ်ဖျက်မည်" : "Void"}
                       >
                         <Trash2 className="w-4 h-4" />
                       </Button>
@@ -517,7 +573,7 @@ export default function CustomerDetailClient({
       <BottomDrawer
         open={editOpen}
         onClose={() => setEditOpen(false)}
-        title="Edit Customer"
+        title={isMy ? "ဝယ်သူ အချက်အလက် ပြင်ဆင်ရန်" : "Edit Customer"}
       >
         <form onSubmit={handleUpdate} className="space-y-4">
           <Input
@@ -528,7 +584,7 @@ export default function CustomerDetailClient({
           />
           <div className="grid grid-cols-2 gap-3">
             <Input
-              placeholder="Phone"
+              placeholder={isMy ? "ဖုန်းနံပါတ်" : "Phone"}
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               className="rounded-2xl bg-[#0E111B] border-[#2B324B] text-slate-100"
@@ -542,16 +598,18 @@ export default function CustomerDetailClient({
             />
           </div>
           <Input
-            placeholder="Note"
+            placeholder={isMy ? "မှတ်ချက်" : "Note"}
             value={note}
             onChange={(e) => setNote(e.target.value)}
             className="rounded-2xl bg-[#0E111B] border-[#2B324B] text-slate-100"
           />
           <SubmitButton
             loading={isPending}
-            loadingText="ပြင်ဆင်သိမ်းဆည်းနေပါသည်..."
+            loadingText={
+              isMy ? "ပြင်ဆင်သိမ်းဆည်းနေပါသည်..." : "Saving changes..."
+            }
           >
-            Save Changes
+            {isMy ? "ပြင်ဆင်မှု သိမ်းမည်" : "Save Changes"}
           </SubmitButton>
         </form>
       </BottomDrawer>
@@ -560,20 +618,28 @@ export default function CustomerDetailClient({
       <BottomDrawer
         open={payOpen}
         onClose={() => setPayOpen(false)}
-        title={`Receive Payment — ${customer.name}`}
-        subtitle={`Remaining balance: ${formatMMK(balanceDue)}`}
+        title={
+          isMy
+            ? `ငွေလက်ခံရန် — ${customer.name}`
+            : `Receive Payment — ${customer.name}`
+        }
+        subtitle={
+          isMy
+            ? `လက်ကျန် အကြွေးငွေ: ${formatMMK(balanceDue)}`
+            : `Remaining balance: ${formatMMK(balanceDue)}`
+        }
       >
         <form onSubmit={handleReceivePayment} className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Payment Date
+                {isMy ? "ငွေလက်ခံရက်စွဲ" : "Payment Date"}
               </label>
               <DatePicker value={payDate} onChange={setPayDate} />
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Amount (MMK)
+                {isMy ? "ငွေပမာဏ (MMK)" : "Amount (MMK)"}
               </label>
               <Input
                 type="number"
@@ -590,7 +656,9 @@ export default function CustomerDetailClient({
           <PaymentMethodPicker value={payMethod} onChange={setPayMethod} />
 
           <Input
-            placeholder="Note (optional)"
+            placeholder={
+              isMy ? "မှတ်ချက် (ထည့်လိုကထည့်ပါ)" : "Note (optional)"
+            }
             value={payNote}
             onChange={(e) => setPayNote(e.target.value)}
             className="rounded-2xl bg-[#0E111B] border-[#2B324B] text-slate-100"
@@ -599,9 +667,11 @@ export default function CustomerDetailClient({
           <SubmitButton
             variant="emerald"
             loading={isPending}
-            loadingText="ငွေလက်ခံစာရင်း သိမ်းနေပါသည်..."
+            loadingText={
+              isMy ? "ငွေလက်ခံစာရင်း သိမ်းနေပါသည်..." : "Recording payment..."
+            }
           >
-            Confirm Payment
+            {isMy ? "ငွေလက်ခံစာရင်း သိမ်းမည်" : "Confirm Payment"}
           </SubmitButton>
         </form>
       </BottomDrawer>

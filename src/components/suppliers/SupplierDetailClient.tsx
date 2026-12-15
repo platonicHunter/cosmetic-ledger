@@ -8,6 +8,7 @@ import {
   createSupplierPaymentAction,
   deleteSupplierPaymentAction,
 } from "@/actions/supplier.actions";
+import { useLanguage } from "@/lib/i18n";
 import BottomDrawer from "@/components/shared/BottomDrawer";
 import DatePicker from "@/components/shared/DatePicker";
 import PaymentMethodPicker from "@/components/shared/PaymentMethodPicker";
@@ -55,6 +56,9 @@ export default function SupplierDetailClient({
   payments: PaymentRow[];
   todayISO: string;
 }) {
+  const { lang } = useLanguage();
+  const isMy = lang === "my";
+
   const [editOpen, setEditOpen] = useState(false);
   const [name, setName] = useState(supplier.name);
   const [phone, setPhone] = useState(supplier.phone ?? "");
@@ -88,7 +92,9 @@ export default function SupplierDetailClient({
         toast.error(res.error);
       } else {
         setEditOpen(false);
-        toast.success("Supplier updated");
+        toast.success(
+          isMy ? "ပြင်ဆင်သိမ်းဆည်းပြီးပါပြီ" : "Supplier updated",
+        );
       }
     });
   }
@@ -110,7 +116,9 @@ export default function SupplierDetailClient({
         setPayOpen(false);
         setPayAmount("");
         setPayNote("");
-        toast.success("Payment recorded");
+        toast.success(
+          isMy ? "ငွေပေးချေမှု သိမ်းပြီးပါပြီ" : "Payment recorded",
+        );
       }
     });
   }
@@ -124,7 +132,9 @@ export default function SupplierDetailClient({
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hover:text-rose-300 transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to Suppliers</span>
+            <span>
+              {isMy ? "ပစ္စည်းသွင်းသူများ စာရင်းသို့" : "Back to Suppliers"}
+            </span>
           </Link>
           <h1 className="text-2xl font-bold text-white">{supplier.name}</h1>
           <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400">
@@ -145,7 +155,7 @@ export default function SupplierDetailClient({
             className="px-3.5 py-2.5 text-xs font-semibold bg-[#171B2B] hover:bg-[#1F253B] text-slate-200 border border-[#2C334D] rounded-2xl inline-flex items-center gap-1.5"
           >
             <Pencil className="w-3.5 h-3.5" />
-            <span>Edit</span>
+            <span>{isMy ? "ပြင်ဆင်မည်" : "Edit"}</span>
           </button>
 
           <button
@@ -158,7 +168,7 @@ export default function SupplierDetailClient({
             className="px-4 py-2.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white rounded-2xl inline-flex items-center gap-1.5"
           >
             <Wallet className="w-3.5 h-3.5" />
-            <span>Record Payment</span>
+            <span>{isMy ? "ငွေပေးချေမည်" : "Record Payment"}</span>
           </button>
         </div>
       </div>
@@ -166,25 +176,33 @@ export default function SupplierDetailClient({
       {/* Balance Breakdown */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 animate-fade-up delay-75">
         <div className="bg-[#171B2B] border border-[#2C334D] rounded-2xl p-4">
-          <p className="text-xs text-slate-400">Opening Balance</p>
+          <p className="text-xs text-slate-400">
+            {isMy ? "ကနဦးလက်ကျန်" : "Opening Balance"}
+          </p>
           <p className="font-mono text-base font-bold text-slate-200 mt-1">
             {formatMMK(supplier.openingBalance)}
           </p>
         </div>
         <div className="bg-[#171B2B] border border-[#2C334D] rounded-2xl p-4">
-          <p className="text-xs text-slate-400">Total Stock-In</p>
+          <p className="text-xs text-slate-400">
+            {isMy ? "အဝယ်စုစုပေါင်း" : "Total Stock-In"}
+          </p>
           <p className="font-mono text-base font-bold text-white mt-1">
             {formatMMK(totalPurchased)}
           </p>
         </div>
         <div className="bg-[#171B2B] border border-[#2C334D] rounded-2xl p-4">
-          <p className="text-xs text-slate-400">Total Paid</p>
+          <p className="text-xs text-slate-400">
+            {isMy ? "ပေးချေပြီးငွေ" : "Total Paid"}
+          </p>
           <p className="font-mono text-base font-bold text-emerald-300 mt-1">
             {formatMMK(totalPaid)}
           </p>
         </div>
         <div className="bg-[#171B2B] border border-amber-500/45 rounded-2xl p-4">
-          <p className="text-xs text-slate-400">Remaining Payable</p>
+          <p className="text-xs text-slate-400">
+            {isMy ? "ပေးရန်ကျန်ငွေ" : "Remaining Payable"}
+          </p>
           <p className="font-mono text-base font-bold text-amber-300 mt-1">
             {formatMMK(balanceDue)}
           </p>
@@ -195,11 +213,15 @@ export default function SupplierDetailClient({
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 animate-fade-up delay-150">
         <div className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-5 space-y-3.5">
           <h2 className="font-bold text-base text-white">
-            Stock-In Invoices ({stockIns.length})
+            {isMy
+              ? `ပစ္စည်းအဝယ် မှတ်တမ်းများ (${stockIns.length})`
+              : `Stock-In Invoices (${stockIns.length})`}
           </h2>
           {stockIns.length === 0 ? (
             <p className="text-xs text-slate-400 py-4">
-              No stock-in records yet.
+              {isMy
+                ? "ပစ္စည်းအဝယ် မှတ်တမ်း မရှိသေးပါ။"
+                : "No stock-in records yet."}
             </p>
           ) : (
             <div className="space-y-2.5">
@@ -231,11 +253,15 @@ export default function SupplierDetailClient({
 
         <div className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-5 space-y-3.5">
           <h2 className="font-bold text-base text-white">
-            Payments Made ({payments.length})
+            {isMy
+              ? `ငွေပေးချေပြီး မှတ်တမ်းများ (${payments.length})`
+              : `Payments Made (${payments.length})`}
           </h2>
           {payments.length === 0 ? (
             <p className="text-xs text-slate-400 py-4">
-              No payments recorded yet.
+              {isMy
+                ? "ငွေပေးချေမှု မှတ်တမ်း မရှိသေးပါ။"
+                : "No payments recorded yet."}
             </p>
           ) : (
             <div className="space-y-2.5">
@@ -267,14 +293,21 @@ export default function SupplierDetailClient({
                       type="button"
                       disabled={isPending}
                       onClick={() => {
-                        if (!confirm("Void this supplier payment?")) return;
+                        const msg = isMy
+                          ? "ဤငွေပေးချေမှု မှတ်တမ်းကို ပယ်ဖျက်ရန် သေချာပါသလား?"
+                          : "Void this supplier payment?";
+                        if (!confirm(msg)) return;
                         startTransition(async () => {
                           const res = await deleteSupplierPaymentAction(p.id);
                           if (res?.error) toast.error(res.error);
-                          else toast.success("Payment voided");
+                          else
+                            toast.success(
+                              isMy ? "ပယ်ဖျက်ပြီးပါပြီ" : "Payment voided",
+                            );
                         });
                       }}
                       className="p-2 rounded-xl text-slate-300 hover:text-rose-400 hover:bg-rose-500/15 transition-colors"
+                      title={isMy ? "ပယ်ဖျက်မည်" : "Void"}
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -290,7 +323,7 @@ export default function SupplierDetailClient({
       <BottomDrawer
         open={editOpen}
         onClose={() => setEditOpen(false)}
-        title="Edit Supplier"
+        title={isMy ? "ပစ္စည်းသွင်းသူ အချက်အလက် ပြင်ဆင်ရန်" : "Edit Supplier"}
       >
         <form onSubmit={handleUpdate} className="space-y-4">
           <input
@@ -303,7 +336,7 @@ export default function SupplierDetailClient({
           <div className="grid grid-cols-2 gap-3">
             <input
               type="text"
-              placeholder="Phone"
+              placeholder={isMy ? "ဖုန်းနံပါတ်" : "Phone"}
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
@@ -318,16 +351,18 @@ export default function SupplierDetailClient({
           </div>
           <input
             type="text"
-            placeholder="Note"
+            placeholder={isMy ? "မှတ်ချက်" : "Note"}
             value={note}
             onChange={(e) => setNote(e.target.value)}
             className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
           />
           <SubmitButton
             loading={isPending}
-            loadingText="ပြင်ဆင်သိမ်းဆည်းနေပါသည်..."
+            loadingText={
+              isMy ? "ပြင်ဆင်သိမ်းဆည်းနေပါသည်..." : "Saving changes..."
+            }
           >
-            Save Changes
+            {isMy ? "ပြင်ဆင်မှု သိမ်းမည်" : "Save Changes"}
           </SubmitButton>
         </form>
       </BottomDrawer>
@@ -336,25 +371,27 @@ export default function SupplierDetailClient({
       <BottomDrawer
         open={payOpen}
         onClose={() => setPayOpen(false)}
-        title={`Pay ${supplier.name}`}
+        title={
+          isMy ? `${supplier.name} သို့ ငွေပေးချေရန်` : `Pay ${supplier.name}`
+        }
       >
         <form onSubmit={handlePay} className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Payment Date
+                {isMy ? "ငွေပေးချေရက်စွဲ" : "Payment Date"}
               </label>
               <DatePicker value={payDate} onChange={setPayDate} />
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Amount (MMK)
+                {isMy ? "ငွေပမာဏ (MMK)" : "Amount (MMK)"}
               </label>
               <input
                 type="number"
                 required
                 min={1}
-                placeholder="Amount"
+                placeholder={isMy ? "ပမာဏ" : "Amount"}
                 value={payAmount}
                 onChange={(e) => setPayAmount(e.target.value)}
                 className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl font-mono text-sm text-slate-100 h-10"
@@ -364,7 +401,7 @@ export default function SupplierDetailClient({
           <PaymentMethodPicker value={payMethod} onChange={setPayMethod} />
           <input
             type="text"
-            placeholder="Note"
+            placeholder={isMy ? "မှတ်ချက်" : "Note"}
             value={payNote}
             onChange={(e) => setPayNote(e.target.value)}
             className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
@@ -372,9 +409,11 @@ export default function SupplierDetailClient({
           <SubmitButton
             variant="emerald"
             loading={isPending}
-            loadingText="ငွေပေးချေမှု သိမ်းနေပါသည်..."
+            loadingText={
+              isMy ? "ငွေပေးချေမှု သိမ်းနေပါသည်..." : "Saving payment..."
+            }
           >
-            Save Payment
+            {isMy ? "ငွေပေးချေမှု သိမ်းမည်" : "Save Payment"}
           </SubmitButton>
         </form>
       </BottomDrawer>

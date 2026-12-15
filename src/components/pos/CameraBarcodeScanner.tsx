@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useLanguage } from "@/lib/i18n";
 import { Camera, X, AlertCircle, ScanBarcode } from "lucide-react";
 
 interface DetectedBarcode {
@@ -24,6 +25,9 @@ export default function CameraBarcodeScanner({
   onDetected: (code: string) => void;
   onClose: () => void;
 }) {
+  const { lang, t } = useLanguage();
+  const isMy = lang === "my";
+
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const lastScannedRef = useRef<{ code: string; at: number }>({
     code: "",
@@ -49,14 +53,18 @@ export default function CameraBarcodeScanner({
 
       if (!DetectorClass) {
         setErrorMsg(
-          "ဤ Browser တွင် Camera Barcode Scan မပံ့ပိုးသေးပါ — Android Chrome / Edge ဖြင့် သုံးပါ (သို့မဟုတ်) Search အကွက်တွင် Barcode ရိုက်ထည့်ပါ။",
+          isMy
+            ? "ဤ Browser တွင် Camera Barcode Scan မပံ့ပိုးသေးပါ — Android Chrome / Edge ဖြင့် သုံးပါ (သို့မဟုတ်) Search အကွက်တွင် Barcode ရိုက်ထည့်ပါ။"
+            : "Camera barcode detection is not supported in this browser. Use Android Chrome/Edge or type/scan into the search box.",
         );
         return;
       }
 
       if (!navigator.mediaDevices?.getUserMedia) {
         setErrorMsg(
-          "Camera ဖွင့်ခွင့် မရရှိပါ (HTTPS လင့်ခ်ဖြစ်ရန်နှင့် Camera Permission ပေးထားရန် လိုအပ်ပါသည်)။",
+          isMy
+            ? "Camera ဖွင့်ခွင့် မရရှိပါ (HTTPS လင့်ခ်ဖြစ်ရန်နှင့် Camera Permission ပေးထားရန် လိုအပ်ပါသည်)။"
+            : "Camera access is unavailable. Ensure HTTPS is enabled and camera permission is granted.",
         );
         return;
       }
@@ -72,7 +80,7 @@ export default function CameraBarcodeScanner({
         });
 
         if (cancelled) {
-          stream.getTracks().forEach((t) => t.stop());
+          stream.getTracks().forEach((tr) => tr.stop());
           return;
         }
 
@@ -125,7 +133,9 @@ export default function CameraBarcodeScanner({
       } catch {
         if (!cancelled) {
           setErrorMsg(
-            "ဖုန်းကင်မရာ ဖွင့်၍မရပါ — Browser Settings တွင် Camera Permission ခွင့်ပြုပေးပါ။",
+            isMy
+              ? "ဖုန်းကင်မရာ ဖွင့်၍မရပါ — Browser Settings တွင် Camera Permission ခွင့်ပြုပေးပါ။"
+              : "Unable to open camera. Please allow camera permission in your browser settings.",
           );
         }
       }
@@ -137,10 +147,10 @@ export default function CameraBarcodeScanner({
       cancelled = true;
       if (timerId) clearInterval(timerId);
       if (stream) {
-        stream.getTracks().forEach((t) => t.stop());
+        stream.getTracks().forEach((tr) => tr.stop());
       }
     };
-  }, [open, onDetected]);
+  }, [open, onDetected, isMy]);
 
   if (!open) return null;
 
@@ -159,12 +169,8 @@ export default function CameraBarcodeScanner({
               <Camera className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-white">
-                Camera Barcode Scanner
-              </h3>
-              <p className="text-[11px] text-slate-400">
-                ပစ္စည်း Barcode ကို ဘောင်အတွင်း ချိန်ပေးပါ
-              </p>
+              <h3 className="text-sm font-bold text-white">{t.scannerTitle}</h3>
+              <p className="text-[11px] text-slate-400">{t.scannerSubtitle}</p>
             </div>
           </div>
 
@@ -191,7 +197,6 @@ export default function CameraBarcodeScanner({
                 muted
                 className="w-full h-full object-cover"
               />
-              {/* Aiming Frame Overlay */}
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
                 <div className="w-64 h-36 rounded-2xl border-2 border-rose-400/80 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)] flex items-center justify-center">
                   <div className="w-56 h-0.5 bg-rose-500 animate-pulse" />
@@ -206,7 +211,9 @@ export default function CameraBarcodeScanner({
                 <ScanBarcode className="w-4 h-4" />
                 Scanned: {lastCode}
               </span>
-              <span className="text-[11px]">Added ✓</span>
+              <span className="text-[11px]">
+                {isMy ? "ထည့်ပြီး ✓" : "Added ✓"}
+              </span>
             </div>
           )}
 
@@ -215,7 +222,7 @@ export default function CameraBarcodeScanner({
             onClick={onClose}
             className="w-full py-2.5 rounded-2xl bg-[#0E111B] hover:bg-[#232940] text-xs font-semibold text-slate-200 border border-[#2B324B]"
           >
-            Done / Close Camera
+            {t.scannerClose}
           </button>
         </div>
       </div>

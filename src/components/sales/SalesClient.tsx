@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { createSaleAction, deleteSaleAction } from "@/actions/order.actions";
+import { useLanguage } from "@/lib/i18n";
 import BottomDrawer from "@/components/shared/BottomDrawer";
 import DatePicker from "@/components/shared/DatePicker";
 import EntityCombobox from "@/components/shared/EntityCombobox";
@@ -102,6 +103,9 @@ export default function SalesClient({
   shopInfo?: ShopReceiptInfo;
   todayISO: string;
 }) {
+  const { lang } = useLanguage();
+  const isMy = lang === "my";
+
   const [search, setSearch] = useState("");
   const [dateFilter, setDateFilter] = useState<"ALL" | "TODAY" | "MONTH">(
     "MONTH",
@@ -115,7 +119,7 @@ export default function SalesClient({
   const [voucherOrder, setVoucherOrder] = useState<SaleOrderRow | null>(null);
   const [returnOrder, setReturnOrder] = useState<SaleOrderRow | null>(null);
 
-  // New Sale POS Drawer
+  // New Sale Drawer
   const [posOpen, setPosOpen] = useState(false);
   const [orderDate, setOrderDate] = useState(todayISO);
   const [selectedCustomerId, setSelectedCustomerId] = useState("");
@@ -167,11 +171,17 @@ export default function SalesClient({
   const productOptions = products.map((p) => ({
     id: p.id,
     label: p.name,
-    sublabel: `Sell: ${formatMMK(p.defaultSellPrice)}`,
+    sublabel: isMy
+      ? `ရောင်းဈေး: ${formatMMK(p.defaultSellPrice)}`
+      : `Sell: ${formatMMK(p.defaultSellPrice)}`,
     badge:
       p.currentStock <= 0
-        ? `Out of stock (0 ${p.unit || "pcs"})`
-        : `Stock: ${p.currentStock} ${p.unit || "pcs"}`,
+        ? isMy
+          ? `ကုန်ပြီ (0 ${p.unit || "pcs"})`
+          : `Out of stock (0 ${p.unit || "pcs"})`
+        : isMy
+          ? `လက်ကျန်: ${p.currentStock} ${p.unit || "pcs"}`
+          : `Stock: ${p.currentStock} ${p.unit || "pcs"}`,
   }));
 
   const customerOptions = customers.map((c) => ({
@@ -179,6 +189,12 @@ export default function SalesClient({
     label: c.name,
     sublabel: c.phone || undefined,
   }));
+
+  function getStatusLabel(status: string) {
+    if (status === "PAID") return isMy ? "ငွေချေပြီး" : "PAID";
+    if (status === "PARTIAL") return isMy ? "တစ်ဝက်ပေး" : "PARTIAL";
+    return isMy ? "အကြွေး" : "UNPAID";
+  }
 
   function openNewSale() {
     const firstAvailable =
@@ -285,13 +301,17 @@ export default function SalesClient({
       const unitLabel = prod.unit || "pcs";
       if (prod.currentStock <= 0) {
         toast.error(
-          `"${prod.name}" တွင် လက်ကျန် Stock မရှိတော့ပါ (0 ${unitLabel})`,
+          isMy
+            ? `"${prod.name}" တွင် လက်ကျန် Stock မရှိတော့ပါ (0 ${unitLabel})`
+            : `"${prod.name}" is out of stock (0 ${unitLabel})`,
         );
         return;
       }
       if (reqQty > prod.currentStock) {
         toast.error(
-          `"${prod.name}" လက်ကျန်မလုံလောက်ပါ (လက်ကျန် ${prod.currentStock} ${unitLabel} သာရှိသည်)`,
+          isMy
+            ? `"${prod.name}" လက်ကျန်မလုံလောက်ပါ (လက်ကျန် ${prod.currentStock} ${unitLabel} သာရှိသည်)`
+            : `Insufficient stock for "${prod.name}" (only ${prod.currentStock} ${unitLabel} available)`,
         );
         return;
       }
@@ -299,7 +319,9 @@ export default function SalesClient({
 
     if (computedDue > 0 && !selectedCustomerId && !newCustomerName.trim()) {
       toast.error(
-        "Please select or enter a customer name for unpaid/partial sales",
+        isMy
+          ? "အကြွေး/တစ်ဝက်ပေး ဘောင်ချာအတွက် ဝယ်သူအမည် ရွေးချယ်ပါ"
+          : "Please select or enter a customer name for unpaid/partial sales",
       );
       return;
     }
@@ -329,8 +351,12 @@ export default function SalesClient({
         setPosOpen(false);
         toast.success(
           computedDue > 0
-            ? `Sale saved • Balance due: ${formatMMK(computedDue)}`
-            : "Sale recorded and profit updated",
+            ? isMy
+              ? `အရောင်းမှတ်တမ်း သိမ်းပြီးပါပြီ • အကြွေးကျန်: ${formatMMK(computedDue)}`
+              : `Sale saved • Balance due: ${formatMMK(computedDue)}`
+            : isMy
+              ? "အရောင်းမှတ်တမ်းနှင့် အမြတ်စာရင်း သိမ်းပြီးပါပြီ"
+              : "Sale recorded and profit updated",
         );
       }
     });
@@ -342,11 +368,12 @@ export default function SalesClient({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-fade-up">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-white">
-            Sales &amp; Profit Ledger
+            {isMy ? "အရောင်းနှင့် အမြတ်စာရင်း" : "Sales & Profit Ledger"}
           </h1>
           <p className="text-sm text-slate-400 mt-0.5">
-            Track collected cash, unpaid credit dues, returns, and customer
-            vouchers
+            {isMy
+              ? "လက်ငင်းရငွေ၊ အကြွေးကျန်ငွေ၊ ပစ္စည်းပြန်သွင်းမှုနှင့် ဝယ်သူဘောင်ချာများ စီမံပါ"
+              : "Track collected cash, unpaid credit dues, returns, and customer vouchers"}
           </p>
         </div>
 
@@ -356,7 +383,7 @@ export default function SalesClient({
           className="rounded-2xl bg-linear-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white border border-rose-400/30 shadow-lg shadow-rose-950/50 self-start sm:self-auto"
         >
           <Plus className="w-4 h-4 mr-1.5" />
-          New Sale
+          {isMy ? "အရောင်းအသစ် ထည့်မည်" : "New Sale"}
         </Button>
       </div>
 
@@ -364,7 +391,9 @@ export default function SalesClient({
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 animate-fade-up delay-75">
         <Card className="bg-[#171B2B] border-[#2C334D] rounded-2xl">
           <CardContent className="p-4">
-            <p className="text-xs text-slate-400">Total Sales</p>
+            <p className="text-xs text-slate-400">
+              {isMy ? "စုစုပေါင်း အရောင်း" : "Total Sales"}
+            </p>
             <p className="font-mono text-base sm:text-xl font-bold text-white mt-1">
               {formatMMK(periodTotalSales)}
             </p>
@@ -375,7 +404,7 @@ export default function SalesClient({
           <CardContent className="p-4">
             <div className="flex items-center gap-1.5 text-xs text-emerald-300">
               <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>Paid (Collected)</span>
+              <span>{isMy ? "ငွေရရှိပြီး" : "Paid (Collected)"}</span>
             </div>
             <p className="font-mono text-base sm:text-xl font-bold text-emerald-300 mt-1">
               {formatMMK(periodPaid)}
@@ -399,7 +428,7 @@ export default function SalesClient({
           <div className="p-4">
             <div className="flex items-center gap-1.5 text-xs text-amber-300">
               <Wallet className="w-3.5 h-3.5" />
-              <span>Unpaid (Credit Due)</span>
+              <span>{isMy ? "အကြွေးကျန်ငွေ" : "Unpaid (Credit Due)"}</span>
             </div>
             <p className="font-mono text-base sm:text-xl font-bold text-amber-300 mt-1">
               {formatMMK(periodUnpaid)}
@@ -411,7 +440,7 @@ export default function SalesClient({
           <CardContent className="p-4">
             <div className="flex items-center gap-1.5 text-xs text-slate-300">
               <TrendingUp className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Gross Profit</span>
+              <span>{isMy ? "အကြမ်းဖျင်း အမြတ်" : "Gross Profit"}</span>
             </div>
             <p
               className={`font-mono text-base sm:text-xl font-bold mt-1 ${
@@ -431,9 +460,9 @@ export default function SalesClient({
           <div className="inline-flex p-1 rounded-2xl bg-[#111420] border border-[#262C42] self-start">
             {(
               [
-                { id: "TODAY", label: "Today" },
-                { id: "MONTH", label: "This Month" },
-                { id: "ALL", label: "All Records" },
+                { id: "TODAY", label: isMy ? "ယနေ့" : "Today" },
+                { id: "MONTH", label: isMy ? "ယခုလ" : "This Month" },
+                { id: "ALL", label: isMy ? "မှတ်တမ်းအားလုံး" : "All Records" },
               ] as const
             ).map((t) => (
               <button
@@ -456,7 +485,11 @@ export default function SalesClient({
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search item or buyer..."
+              placeholder={
+                isMy
+                  ? "ပစ္စည်းအမည် သို့မဟုတ် ဝယ်သူရှာပါ..."
+                  : "Search item or buyer..."
+              }
               className="pl-9 rounded-xl bg-[#171B2B] border-[#2C334D] text-slate-100 placeholder:text-slate-500"
             />
           </div>
@@ -466,23 +499,26 @@ export default function SalesClient({
         <div className="flex flex-wrap items-center gap-1.5">
           {(
             [
-              { id: "ALL", label: `All (${dateAndSearchOrders.length})` },
+              {
+                id: "ALL",
+                label: `${isMy ? "အားလုံး" : "All"} (${dateAndSearchOrders.length})`,
+              },
               {
                 id: "PAID",
-                label: `Paid (${
+                label: `${isMy ? "ငွေချေပြီး" : "Paid"} (${
                   dateAndSearchOrders.filter((o) => o.status === "PAID").length
                 })`,
               },
               {
                 id: "PARTIAL",
-                label: `Partial (${
+                label: `${isMy ? "တစ်ဝက်ပေး" : "Partial"} (${
                   dateAndSearchOrders.filter((o) => o.status === "PARTIAL")
                     .length
                 })`,
               },
               {
                 id: "UNPAID",
-                label: `Unpaid (${
+                label: `${isMy ? "အကြွေး" : "Unpaid"} (${
                   dateAndSearchOrders.filter((o) => o.status === "UNPAID")
                     .length
                 })`,
@@ -516,7 +552,9 @@ export default function SalesClient({
             <CardContent className="p-8 text-center space-y-2">
               <ShoppingBag className="w-8 h-8 text-rose-400 mx-auto" />
               <p className="text-sm text-slate-400">
-                No sales records match your current filter.
+                {isMy
+                  ? "ရှာဖွေထားသော စာရင်းနှင့် ကိုက်ညီသည့် အရောင်းမှတ်တမ်း မရှိပါ။"
+                  : "No sales records match your current filter."}
               </p>
             </CardContent>
           </Card>
@@ -565,7 +603,7 @@ export default function SalesClient({
                               : "bg-rose-500/15 text-rose-300 border-rose-500/35"
                         }`}
                       >
-                        {order.status}
+                        {getStatusLabel(order.status)}
                       </Badge>
                       {order.paymentMethod && (
                         <Badge
@@ -581,7 +619,7 @@ export default function SalesClient({
                           className="text-[10px] bg-sky-500/15 text-sky-300 border-sky-500/35"
                         >
                           <Truck className="w-3 h-3 mr-1" />
-                          Deli: {formatMMK(order.deliveryFee)}
+                          {isMy ? "ပို့ခ" : "Deli"}: {formatMMK(order.deliveryFee)}
                         </Badge>
                       )}
                       {hasReturnedItems && (
@@ -589,7 +627,7 @@ export default function SalesClient({
                           variant="outline"
                           className="text-[10px] bg-amber-500/15 text-amber-300 border-amber-500/35"
                         >
-                          Returned
+                          {isMy ? "ပြန်သွင်းရှိ" : "Returned"}
                         </Badge>
                       )}
                     </div>
@@ -602,7 +640,7 @@ export default function SalesClient({
                         <div className="flex items-center justify-end gap-2 font-mono text-xs">
                           {balanceDue > 0 && (
                             <span className="text-amber-300 font-semibold">
-                              Due: {formatMMK(balanceDue)}
+                              {isMy ? "ကျန်" : "Due"}: {formatMMK(balanceDue)}
                             </span>
                           )}
                           <span
@@ -613,7 +651,8 @@ export default function SalesClient({
                             }`}
                           >
                             {order.profit > 0 ? "+" : ""}
-                            {formatMMK(order.profit)} profit
+                            {formatMMK(order.profit)}{" "}
+                            {isMy ? "အမြတ်" : "profit"}
                           </span>
                         </div>
                       </div>
@@ -623,10 +662,14 @@ export default function SalesClient({
                           type="button"
                           onClick={() => setReturnOrder(order)}
                           className="px-2.5 py-2 text-xs font-semibold rounded-xl bg-[#0F121D] hover:bg-[#232940] text-amber-300 border border-[#2C334D] hover:border-amber-500/45 inline-flex items-center gap-1 transition-colors"
-                          title="Partial or Full Sales Return"
+                          title={
+                            isMy
+                              ? "ပစ္စည်းပြန်သွင်းမှတ်တမ်းတင်ရန်"
+                              : "Partial or Full Sales Return"
+                          }
                         >
                           <RotateCcw className="w-3.5 h-3.5" />
-                          <span>Return</span>
+                          <span>{isMy ? "ပြန်သွင်း" : "Return"}</span>
                         </button>
                       )}
 
@@ -634,10 +677,14 @@ export default function SalesClient({
                         type="button"
                         onClick={() => setVoucherOrder(order)}
                         className="px-3 py-2 text-xs font-semibold rounded-xl bg-[#0F121D] hover:bg-[#232940] text-rose-300 border border-[#2C334D] hover:border-rose-500/45 inline-flex items-center gap-1.5 transition-colors"
-                        title="View, Save Image or Print Voucher"
+                        title={
+                          isMy
+                            ? "ဘောင်ချာကြည့်ရန် / ပုံသိမ်းရန်"
+                            : "View, Save Image or Print Voucher"
+                        }
                       >
                         <Receipt className="w-3.5 h-3.5" />
-                        <span>Voucher</span>
+                        <span>{isMy ? "ဘောင်ချာ" : "Voucher"}</span>
                       </button>
 
                       <Button
@@ -646,20 +693,23 @@ export default function SalesClient({
                         variant="ghost"
                         disabled={isPending}
                         onClick={() => {
-                          if (
-                            !confirm(
-                              "Void this sale and restore product stock?",
-                            )
-                          )
-                            return;
+                          const msg = isMy
+                            ? "ဤအရောင်းစာရင်းကို ပယ်ဖျက်ပြီး Stock ပြန်ပေါင်းထည့်မည်လား?"
+                            : "Void this sale and restore product stock?";
+                          if (!confirm(msg)) return;
                           startTransition(async () => {
                             const res = await deleteSaleAction(order.id);
                             if (res?.error) toast.error(res.error);
-                            else toast.success("Sale voided");
+                            else
+                              toast.success(
+                                isMy
+                                  ? "အရောင်းစာရင်း ပယ်ဖျက်ပြီးပါပြီ"
+                                  : "Sale voided",
+                              );
                           });
                         }}
                         className="h-9 w-9 rounded-xl text-slate-300 hover:text-rose-400 hover:bg-rose-500/15"
-                        title="Delete Sale"
+                        title={isMy ? "ဖျက်မည်" : "Delete Sale"}
                       >
                         <Trash2 className="w-4 h-4" />
                       </Button>
@@ -684,7 +734,7 @@ export default function SalesClient({
                             </span>
                             {ret > 0 && (
                               <span className="ml-1.5 font-mono text-[11px] text-amber-300">
-                                (Returned: {ret})
+                                ({isMy ? "ပြန်သွင်း" : "Returned"}: {ret})
                               </span>
                             )}
                           </span>
@@ -714,31 +764,36 @@ export default function SalesClient({
         )}
       </div>
 
-      {/* New Sale POS Drawer */}
+      {/* New Sale Drawer */}
       <BottomDrawer
         open={posOpen}
         onClose={() => setPosOpen(false)}
-        title="Record New Sale"
-        subtitle="Pick date, customer, items, delivery fee, and payment"
+        title={isMy ? "အရောင်းအသစ် မှတ်တမ်းတင်ရန်" : "Record New Sale"}
+        subtitle={
+          isMy
+            ? "ရက်စွဲ၊ ဝယ်သူ၊ ကုန်ပစ္စည်းများ၊ ပို့ဆောင်ခနှင့် ငွေပေးချေမှု ရွေးချယ်ပါ"
+            : "Pick date, customer, items, delivery fee, and payment"
+        }
       >
         {products.length === 0 ? (
           <p className="text-sm text-slate-400 py-4">
-            Please add at least one product in the Products page before
-            recording a sale.
+            {isMy
+              ? "အရောင်းမသွင်းမီ Products စာမျက်နှာတွင် ကုန်ပစ္စည်း အနည်းဆုံး ၁ မျိုး အရင်ထည့်ပါ။"
+              : "Please add at least one product in the Products page before recording a sale."}
           </p>
         ) : (
           <form onSubmit={handleSaveSale} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  Sale Date
+                  {isMy ? "အရောင်းရက်စွဲ" : "Sale Date"}
                 </label>
                 <DatePicker value={orderDate} onChange={setOrderDate} />
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  Customer
+                  {isMy ? "ဝယ်သူအမည်" : "Customer"}
                 </label>
                 <EntityCombobox
                   options={customerOptions}
@@ -750,15 +805,23 @@ export default function SalesClient({
                   allowClear
                   placeholder={
                     newCustomerName
-                      ? `New: ${newCustomerName}`
-                      : "Walk-in Customer (default)"
+                      ? `${isMy ? "အသစ်" : "New"}: ${newCustomerName}`
+                      : isMy
+                        ? "ဆိုင်လာဝယ်သူ (Walk-in)"
+                        : "Walk-in Customer (default)"
                   }
-                  searchPlaceholder="Search or type new customer..."
+                  searchPlaceholder={
+                    isMy
+                      ? "ဝယ်သူအမည် ရှာပါ သို့မဟုတ် အသစ်ရိုက်ပါ..."
+                      : "Search or type new customer..."
+                  }
                   onQuickCreate={(typed) => {
                     setSelectedCustomerId("");
                     setNewCustomerName(typed);
                   }}
-                  quickCreateLabel="Use new customer"
+                  quickCreateLabel={
+                    isMy ? "ဝယ်သူအသစ်အဖြစ် သုံးမည်" : "Use new customer"
+                  }
                 />
               </div>
             </div>
@@ -767,7 +830,7 @@ export default function SalesClient({
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-semibold text-slate-300">
-                  Sold Products
+                  {isMy ? "ရောင်းချမည့် ပစ္စည်းများ" : "Sold Products"}
                 </label>
                 <button
                   type="button"
@@ -775,7 +838,7 @@ export default function SalesClient({
                   className="text-xs font-semibold text-rose-300 hover:text-rose-200 inline-flex items-center gap-1"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>Add Item</span>
+                  <span>{isMy ? "ပစ္စည်းထပ်ထည့်မည်" : "Add Item"}</span>
                 </button>
               </div>
 
@@ -811,9 +874,13 @@ export default function SalesClient({
                             const selected = productMap.get(id);
                             if (selected && selected.currentStock <= 0) {
                               toast.error(
-                                `"${selected.name}" တွင် လက်ကျန် Stock မရှိတော့ပါ (0 ${
-                                  selected.unit || "pcs"
-                                })`,
+                                isMy
+                                  ? `"${selected.name}" တွင် လက်ကျန် Stock မရှိတော့ပါ (0 ${
+                                      selected.unit || "pcs"
+                                    })`
+                                  : `"${selected.name}" is out of stock (0 ${
+                                      selected.unit || "pcs"
+                                    })`,
                               );
                             }
                             updateLine(line.key, {
@@ -823,7 +890,9 @@ export default function SalesClient({
                                 : line.unitPrice,
                             });
                           }}
-                          placeholder="Choose product..."
+                          placeholder={
+                            isMy ? "ကုန်ပစ္စည်း ရွေးပါ..." : "Choose product..."
+                          }
                         />
                       </div>
 
@@ -843,8 +912,12 @@ export default function SalesClient({
                         <AlertCircle className="w-3.5 h-3.5 shrink-0 text-rose-400" />
                         <span>
                           {isOutOfStock
-                            ? `လက်ကျန် Stock မရှိတော့ပါ (0 ${unitLabel})`
-                            : `လက်ကျန် Stock မလုံလောက်ပါ (လက်ကျန် ${prod.currentStock} ${unitLabel} သာရှိသည်)`}
+                            ? isMy
+                              ? `လက်ကျန် Stock မရှိတော့ပါ (0 ${unitLabel})`
+                              : `Out of stock (0 ${unitLabel})`
+                            : isMy
+                              ? `လက်ကျန် Stock မလုံလောက်ပါ (လက်ကျန် ${prod.currentStock} ${unitLabel} သာရှိသည်)`
+                              : `Insufficient stock (only ${prod.currentStock} ${unitLabel} available)`}
                         </span>
                       </div>
                     )}
@@ -852,7 +925,9 @@ export default function SalesClient({
                     <div className="grid grid-cols-2 gap-2.5">
                       <div>
                         <span className="block text-[11px] text-slate-400 mb-1">
-                          Quantity ({unitLabel})
+                          {isMy
+                            ? `အရေအတွက် (${unitLabel})`
+                            : `Quantity (${unitLabel})`}
                         </span>
                         <Input
                           type="number"
@@ -868,7 +943,9 @@ export default function SalesClient({
                               num > prod.currentStock
                             ) {
                               toast.warning(
-                                `"${prod.name}" လက်ကျန် ${prod.currentStock} ${unitLabel} သာရှိပါသည်`,
+                                isMy
+                                  ? `"${prod.name}" လက်ကျန် ${prod.currentStock} ${unitLabel} သာရှိပါသည်`
+                                  : `Only ${prod.currentStock} ${unitLabel} of "${prod.name}" available`,
                               );
                             }
                             updateLine(line.key, { quantity: nextVal });
@@ -879,7 +956,9 @@ export default function SalesClient({
 
                       <div>
                         <span className="block text-[11px] text-slate-400 mb-1">
-                          Unit Sell Price (MMK)
+                          {isMy
+                            ? "တစ်ခုချင်း ရောင်းဈေး (MMK)"
+                            : "Unit Sell Price (MMK)"}
                         </span>
                         <Input
                           type="number"
@@ -897,7 +976,7 @@ export default function SalesClient({
                     {prod && (
                       <div className="flex items-center justify-between text-[11px] pt-1 border-t border-[#1D2234]">
                         <span className="text-slate-400">
-                          Available:{" "}
+                          {isMy ? "လက်ကျန်" : "Available"}:{" "}
                           <span
                             className={`font-mono font-semibold ${
                               prod.currentStock <= 0
@@ -915,7 +994,8 @@ export default function SalesClient({
                               : "text-rose-400"
                           }`}
                         >
-                          Item Profit: {lineProfit > 0 ? "+" : ""}
+                          {isMy ? "အမြတ်" : "Item Profit"}:{" "}
+                          {lineProfit > 0 ? "+" : ""}
                           {formatMMK(lineProfit)}
                         </span>
                       </div>
@@ -929,7 +1009,7 @@ export default function SalesClient({
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  Discount (MMK)
+                  {isMy ? "လျှော့ဈေး (MMK)" : "Discount (MMK)"}
                 </label>
                 <Input
                   type="number"
@@ -942,7 +1022,7 @@ export default function SalesClient({
 
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  Delivery Fee (ပို့ဆောင်ခ)
+                  {isMy ? "ပို့ဆောင်ခ (MMK)" : "Delivery Fee (MMK)"}
                 </label>
                 <Input
                   type="number"
@@ -957,10 +1037,14 @@ export default function SalesClient({
 
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Note (Optional)
+                {isMy ? "မှတ်ချက် (ထည့်လိုကထည့်ပါ)" : "Note (Optional)"}
               </label>
               <Input
-                placeholder="Delivery address / remark (optional)"
+                placeholder={
+                  isMy
+                    ? "ပို့ရမည့်လိပ်စာ / မှတ်ချက်..."
+                    : "Delivery address / remark (optional)"
+                }
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 className="rounded-2xl bg-[#0E111B] border-[#2B324B] text-slate-100"
@@ -970,14 +1054,23 @@ export default function SalesClient({
             {/* Payment Status & Amount */}
             <div className="space-y-3 pt-1">
               <label className="block text-xs font-semibold text-slate-300">
-                Payment Status
+                {isMy ? "ငွေပေးချေမှု အခြေအနေ" : "Payment Status"}
               </label>
               <div className="grid grid-cols-3 gap-2">
                 {(
                   [
-                    { id: "FULL", label: "Full Paid" },
-                    { id: "PARTIAL", label: "Partial Paid" },
-                    { id: "UNPAID", label: "Unpaid (Credit)" },
+                    {
+                      id: "FULL",
+                      label: isMy ? "လက်ငင်းအပြည့်" : "Full Paid",
+                    },
+                    {
+                      id: "PARTIAL",
+                      label: isMy ? "တစ်ဝက်ပေး" : "Partial Paid",
+                    },
+                    {
+                      id: "UNPAID",
+                      label: isMy ? "အကြွေး" : "Unpaid (Credit)",
+                    },
                   ] as const
                 ).map((m) => (
                   <button
@@ -998,14 +1091,16 @@ export default function SalesClient({
               {paidMode === "PARTIAL" && (
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                    Paid Amount Now (MMK)
+                    {isMy ? "ယခုပေးချေငွေ (MMK)" : "Paid Amount Now (MMK)"}
                   </label>
                   <Input
                     type="number"
                     required
                     min={1}
                     max={cartGrandTotal}
-                    placeholder="Enter partial amount..."
+                    placeholder={
+                      isMy ? "ယခုပေးချေငွေ ထည့်ပါ..." : "Enter partial amount..."
+                    }
                     value={partialPaidInput}
                     onChange={(e) => setPartialPaidInput(e.target.value)}
                     className="rounded-2xl bg-[#0E111B] border-[#2B324B] font-mono text-slate-100"
@@ -1016,7 +1111,7 @@ export default function SalesClient({
               {computedPaidNow > 0 && (
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                    Received Via
+                    {isMy ? "ငွေလက်ခံရရှိသည့် နည်းလမ်း" : "Received Via"}
                   </label>
                   <PaymentMethodPicker
                     value={paymentMethod}
@@ -1029,39 +1124,45 @@ export default function SalesClient({
             {/* Live Profit & Due Summary Box */}
             <div className="rounded-2xl bg-[#0E111B] border border-[#2B324B] p-4 space-y-2 text-xs">
               <div className="flex justify-between text-slate-400">
-                <span>Product Subtotal</span>
+                <span>{isMy ? "ပစ္စည်းတန်ဖိုး စုစုပေါင်း" : "Product Subtotal"}</span>
                 <span className="font-mono text-slate-200">
                   {formatMMK(cartSubtotal)}
                 </span>
               </div>
               {cartDeliveryFee > 0 && (
                 <div className="flex justify-between text-sky-300">
-                  <span>Delivery Fee</span>
+                  <span>{isMy ? "ပို့ဆောင်ခ" : "Delivery Fee"}</span>
                   <span className="font-mono">
                     +{formatMMK(cartDeliveryFee)}
                   </span>
                 </div>
               )}
               <div className="flex justify-between text-slate-300 font-semibold">
-                <span>Total Billed Amount</span>
+                <span>
+                  {isMy ? "စုစုပေါင်း ကျသင့်ငွေ" : "Total Billed Amount"}
+                </span>
                 <span className="font-mono font-bold text-sm text-white">
                   {formatMMK(cartGrandTotal)}
                 </span>
               </div>
               <div className="flex justify-between text-slate-400">
-                <span>Paid Now</span>
+                <span>{isMy ? "ယခုပေးချေငွေ" : "Paid Now"}</span>
                 <span className="font-mono text-emerald-300">
                   {formatMMK(computedPaidNow)}
                 </span>
               </div>
               {computedDue > 0 && (
                 <div className="flex justify-between text-amber-300 font-semibold">
-                  <span>Added to Customer Due</span>
+                  <span>
+                    {isMy ? "အကြွေးစာရင်းသို့ ပေါင်းမည့်ငွေ" : "Added to Customer Due"}
+                  </span>
                   <span className="font-mono">{formatMMK(computedDue)}</span>
                 </div>
               )}
               <div className="flex justify-between pt-2 border-t border-[#252B42] font-bold text-sm">
-                <span className="text-emerald-300">Product Gross Profit</span>
+                <span className="text-emerald-300">
+                  {isMy ? "အကြမ်းဖျင်း အမြတ်ငွေ" : "Product Gross Profit"}
+                </span>
                 <span
                   className={`font-mono ${
                     cartEstimatedProfit >= 0
@@ -1078,9 +1179,11 @@ export default function SalesClient({
             <SubmitButton
               loading={isPending}
               disabled={lines.length === 0}
-              loadingText="ဘောင်ချာဖြတ်နေပါသည်..."
+              loadingText={
+                isMy ? "ဘောင်ချာဖြတ်နေပါသည်..." : "Recording sale..."
+              }
             >
-              Complete Sale
+              {isMy ? "အရောင်းစာရင်း သိမ်းမည်" : "Complete Sale"}
             </SubmitButton>
           </form>
         )}

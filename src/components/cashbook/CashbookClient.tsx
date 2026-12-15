@@ -6,6 +6,7 @@ import {
   createCashbookEntryAction,
   deleteCashbookEntryAction,
 } from "@/actions/cashbook.actions";
+import { useLanguage } from "@/lib/i18n";
 import BottomDrawer from "@/components/shared/BottomDrawer";
 import DatePicker from "@/components/shared/DatePicker";
 import PaymentMethodPicker from "@/components/shared/PaymentMethodPicker";
@@ -63,6 +64,9 @@ export default function CashbookClient({
   entries: CashbookLedgerRow[];
   todayISO: string;
 }) {
+  const { lang } = useLanguage();
+  const isMy = lang === "my";
+
   const [filterKind, setFilterKind] = useState<string>("ALL");
   const [isPending, startTransition] = useTransition();
 
@@ -110,7 +114,9 @@ export default function CashbookClient({
         toast.error(res.error);
       } else {
         setDrawerOpen(false);
-        toast.success("Cashbook entry recorded");
+        toast.success(
+          isMy ? "ငွေစာရင်း သိမ်းဆည်းပြီးပါပြီ" : "Cashbook entry recorded",
+        );
       }
     });
   }
@@ -121,11 +127,12 @@ export default function CashbookClient({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-fade-up">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-white">
-            Cashbook &amp; Wallet Balances
+            {isMy ? "ငွေစာရင်းနှင့် Wallet လက်ကျန်များ" : "Cashbook & Wallet Balances"}
           </h1>
           <p className="text-sm text-slate-400 mt-0.5">
-            Live balances across Cash, KPay, Wave, and AYA with internal
-            transfers
+            {isMy
+              ? "Cash၊ KPay၊ Wave နှင့် AYA လက်ကျန်ငွေများနှင့် အကောင့်အချင်းချင်း ငွေလွှဲမှုများ စီမံပါ"
+              : "Live balances across Cash, KPay, Wave, and AYA with internal transfers"}
           </p>
         </div>
 
@@ -136,7 +143,7 @@ export default function CashbookClient({
             className="px-3.5 py-2.5 text-xs font-semibold bg-[#171B2B] hover:bg-[#1F253B] text-sky-300 border border-sky-500/35 rounded-2xl inline-flex items-center gap-1.5"
           >
             <ArrowLeftRight className="w-3.5 h-3.5" />
-            <span>Transfer</span>
+            <span>{isMy ? "ငွေလွှဲပြောင်း" : "Transfer"}</span>
           </button>
 
           <button
@@ -145,7 +152,7 @@ export default function CashbookClient({
             className="px-3.5 py-2.5 text-xs font-semibold bg-[#171B2B] hover:bg-[#1F253B] text-emerald-300 border border-emerald-500/35 rounded-2xl inline-flex items-center gap-1.5"
           >
             <ArrowDownLeft className="w-3.5 h-3.5" />
-            <span>Capital In</span>
+            <span>{isMy ? "အရင်းထည့်" : "Capital In"}</span>
           </button>
 
           <button
@@ -154,7 +161,7 @@ export default function CashbookClient({
             className="px-3.5 py-2.5 text-xs font-semibold bg-[#171B2B] hover:bg-[#1F253B] text-amber-300 border border-amber-500/35 rounded-2xl inline-flex items-center gap-1.5"
           >
             <ArrowUpRight className="w-3.5 h-3.5" />
-            <span>Drawing</span>
+            <span>{isMy ? "ကိုယ်ပိုင်ထုတ်ယူ" : "Drawing"}</span>
           </button>
         </div>
       </div>
@@ -168,7 +175,9 @@ export default function CashbookClient({
             </div>
             <div>
               <p className="text-xs text-slate-400">
-                Total Cash &amp; Wallet Balance
+                {isMy
+                  ? "စုစုပေါင်း လက်ငင်းငွေနှင့် Wallet လက်ကျန်"
+                  : "Total Cash & Wallet Balance"}
               </p>
               <p
                 className={`font-mono text-2xl sm:text-3xl font-bold mt-0.5 ${
@@ -212,13 +221,27 @@ export default function CashbookClient({
       <div className="flex flex-wrap items-center gap-1.5 animate-fade-up delay-150">
         {(
           [
-            { id: "ALL", label: `All Movements (${entries.length})` },
-            { id: "CUSTOMER_IN", label: "Sales / Customer In" },
-            { id: "SUPPLIER_OUT", label: "Supplier Paid" },
-            { id: "EXPENSE", label: "Expenses" },
-            { id: "TRANSFER", label: "Transfers" },
-            { id: "CAPITAL_IN", label: "Capital In" },
-            { id: "OWNER_DRAWING", label: "Owner Drawings" },
+            {
+              id: "ALL",
+              label: isMy
+                ? `မှတ်တမ်းအားလုံး (${entries.length})`
+                : `All Movements (${entries.length})`,
+            },
+            {
+              id: "CUSTOMER_IN",
+              label: isMy ? "အရောင်း / ဝယ်သူငွေသွင်း" : "Sales / Customer In",
+            },
+            {
+              id: "SUPPLIER_OUT",
+              label: isMy ? "ပေးသွင်းသူ ငွေချေ" : "Supplier Paid",
+            },
+            { id: "EXPENSE", label: isMy ? "အသုံးစရိတ်" : "Expenses" },
+            { id: "TRANSFER", label: isMy ? "ငွေလွှဲပြောင်းမှု" : "Transfers" },
+            { id: "CAPITAL_IN", label: isMy ? "အရင်းထည့်ငွေ" : "Capital In" },
+            {
+              id: "OWNER_DRAWING",
+              label: isMy ? "ဆိုင်ရှင်ထုတ်ယူငွေ" : "Owner Drawings",
+            },
           ] as const
         ).map((f) => (
           <button
@@ -241,7 +264,9 @@ export default function CashbookClient({
         {visibleEntries.length === 0 ? (
           <div className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-8 text-center">
             <p className="text-sm text-slate-400">
-              No cashbook movements match this filter.
+              {isMy
+                ? "ရွေးချယ်ထားသော အမျိုးအစားအတွက် ငွေစာရင်းမှတ်တမ်း မရှိပါ။"
+                : "No cashbook movements match this filter."}
             </p>
           </div>
         ) : (
@@ -272,7 +297,7 @@ export default function CashbookClient({
                       <span
                         className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border ${fromMeta.badgeClass}`}
                       >
-                        From: {fromMeta.shortLabel}
+                        {isMy ? "မှ" : "From"}: {fromMeta.shortLabel}
                       </span>
                     )}
 
@@ -280,7 +305,7 @@ export default function CashbookClient({
                       <span
                         className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border ${toMeta.badgeClass}`}
                       >
-                        To: {toMeta.shortLabel}
+                        {isMy ? "သို့" : "To"}: {toMeta.shortLabel}
                       </span>
                     )}
                   </div>
@@ -313,16 +338,25 @@ export default function CashbookClient({
                       type="button"
                       disabled={isPending}
                       onClick={() => {
-                        if (!confirm("Void this cashbook entry?")) return;
+                        const msg = isMy
+                          ? "ဤငွေစာရင်း မှတ်တမ်းကို ပယ်ဖျက်ရန် သေချာပါသလား?"
+                          : "Void this cashbook entry?";
+                        if (!confirm(msg)) return;
                         startTransition(async () => {
                           const res = await deleteCashbookEntryAction(
                             row.rawId,
                           );
                           if (res?.error) toast.error(res.error);
-                          else toast.success("Cashbook entry voided");
+                          else
+                            toast.success(
+                              isMy
+                                ? "ငွေစာရင်း မှတ်တမ်း ပယ်ဖျက်ပြီးပါပြီ"
+                                : "Cashbook entry voided",
+                            );
                         });
                       }}
                       className="p-2 rounded-xl text-slate-300 hover:text-rose-400 hover:bg-rose-500/15 transition-colors"
+                      title={isMy ? "ပယ်ဖျက်မည်" : "Void"}
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -340,20 +374,30 @@ export default function CashbookClient({
         onClose={() => setDrawerOpen(false)}
         title={
           entryType === "TRANSFER"
-            ? "Internal Wallet Transfer"
+            ? isMy
+              ? "အကောင့်အချင်းချင်း ငွေလွှဲပြောင်းရန်"
+              : "Internal Wallet Transfer"
             : entryType === "CAPITAL_IN"
-              ? "Record Owner Capital In"
-              : "Record Owner Drawing"
+              ? isMy
+                ? "အရင်းအနှီး ထည့်သွင်းငွေ မှတ်တမ်းတင်ရန်"
+                : "Record Owner Capital In"
+              : isMy
+                ? "ဆိုင်ရှင် ကိုယ်ပိုင်ထုတ်ယူငွေ မှတ်တမ်းတင်ရန်"
+                : "Record Owner Drawing"
         }
-        subtitle="Update live wallet balances without affecting sales profit"
+        subtitle={
+          isMy
+            ? "အရောင်းအမြတ်စာရင်းကို မထိခိုက်စေဘဲ Wallet လက်ကျန်များကို အပ်ဒိတ်လုပ်ပါ"
+            : "Update live wallet balances without affecting sales profit"
+        }
       >
         <form onSubmit={handleSaveEntry} className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-3 gap-2">
             {(
               [
-                { id: "TRANSFER", label: "Transfer" },
-                { id: "CAPITAL_IN", label: "Capital In" },
-                { id: "OWNER_DRAWING", label: "Drawing" },
+                { id: "TRANSFER", label: isMy ? "ငွေလွှဲ" : "Transfer" },
+                { id: "CAPITAL_IN", label: isMy ? "အရင်းထည့်" : "Capital In" },
+                { id: "OWNER_DRAWING", label: isMy ? "ထုတ်ယူ" : "Drawing" },
               ] as const
             ).map((t) => (
               <button
@@ -374,14 +418,14 @@ export default function CashbookClient({
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Date
+                {isMy ? "ရက်စွဲ" : "Date"}
               </label>
               <DatePicker value={date} onChange={setDate} />
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Amount (MMK)
+                {isMy ? "ငွေပမာဏ (MMK)" : "Amount (MMK)"}
               </label>
               <input
                 type="number"
@@ -398,7 +442,7 @@ export default function CashbookClient({
           {entryType !== "CAPITAL_IN" && (
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                From Account
+                {isMy ? "ငွေထုတ်မည့် အကောင့်" : "From Account"}
               </label>
               <PaymentMethodPicker
                 value={fromMethod}
@@ -410,7 +454,7 @@ export default function CashbookClient({
           {entryType !== "OWNER_DRAWING" && (
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                To Account
+                {isMy ? "ငွေဝင်မည့် အကောင့်" : "To Account"}
               </label>
               <PaymentMethodPicker value={toMethod} onChange={setToMethod} />
             </div>
@@ -418,7 +462,11 @@ export default function CashbookClient({
 
           <input
             type="text"
-            placeholder="Note (e.g. Cash out from KPay, Owner personal withdrawal)"
+            placeholder={
+              isMy
+                ? "မှတ်ချက် (ဥပမာ - KPay မှ ငွေသားထုတ်ယူခြင်း)"
+                : "Note (e.g. Cash out from KPay, Owner personal withdrawal)"
+            }
             value={note}
             onChange={(e) => setNote(e.target.value)}
             className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
@@ -426,9 +474,11 @@ export default function CashbookClient({
 
           <SubmitButton
             loading={isPending}
-            loadingText="ငွေစာရင်း သိမ်းနေပါသည်..."
+            loadingText={
+              isMy ? "ငွေစာရင်း သိမ်းနေပါသည်..." : "Saving cashbook entry..."
+            }
           >
-            Save Cashbook Entry
+            {isMy ? "ငွေစာရင်း သိမ်းမည်" : "Save Cashbook Entry"}
           </SubmitButton>
         </form>
       </BottomDrawer>

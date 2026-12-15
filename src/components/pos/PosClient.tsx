@@ -3,6 +3,7 @@
 import { useState, useTransition, useCallback, useRef } from "react";
 import { toast } from "sonner";
 import { createSaleAction } from "@/actions/order.actions";
+import { useLanguage } from "@/lib/i18n";
 import BottomDrawer from "@/components/shared/BottomDrawer";
 import DatePicker from "@/components/shared/DatePicker";
 import EntityCombobox from "@/components/shared/EntityCombobox";
@@ -69,6 +70,9 @@ export default function PosClient({
   shopInfo: ShopReceiptInfo;
   todayISO: string;
 }) {
+  const { lang, t } = useLanguage();
+  const isMy = lang === "my";
+
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("ALL");
   const [priceTier, setPriceTier] = useState<"RETAIL" | "WHOLESALE">("RETAIL");
@@ -128,7 +132,9 @@ export default function PosClient({
     (prod: PosProductItem) => {
       if (prod.currentStock <= 0) {
         toast.error(
-          `"${prod.name}" တွင် လက်ကျန် Stock မရှိတော့ပါ (0 ${prod.unit})`,
+          isMy
+            ? `"${prod.name}" တွင် လက်ကျန် Stock မရှိတော့ပါ (0 ${prod.unit})`
+            : `"${prod.name}" is out of stock (0 ${prod.unit})`,
         );
         return;
       }
@@ -138,7 +144,9 @@ export default function PosClient({
         if (existing) {
           if (existing.quantity + 1 > prod.currentStock) {
             toast.warning(
-              `"${prod.name}" လက်ကျန် ${prod.currentStock} ${prod.unit} သာရှိပါသည်`,
+              isMy
+                ? `"${prod.name}" လက်ကျန် ${prod.currentStock} ${prod.unit} သာရှိပါသည်`
+                : `Only ${prod.currentStock} ${prod.unit} of "${prod.name}" available`,
             );
             return prev;
           }
@@ -166,7 +174,7 @@ export default function PosClient({
         ];
       });
     },
-    [priceTier],
+    [priceTier, isMy],
   );
 
   const handleBarcodeMatch = useCallback(
@@ -177,13 +185,17 @@ export default function PosClient({
         (p) => p.barcode && p.barcode.trim().toLowerCase() === clean,
       );
       if (!found) {
-        toast.error(`Barcode "${rawCode}" နှင့် ကိုက်ညီသော ပစ္စည်းမတွေ့ပါ`);
+        toast.error(
+          isMy
+            ? `Barcode "${rawCode}" နှင့် ကိုက်ညီသော ပစ္စည်းမတွေ့ပါ`
+            : `No product matches barcode "${rawCode}"`,
+        );
         return;
       }
       addProductToCart(found);
       toast.success(`+1 ${found.name}`);
     },
-    [products, addProductToCart],
+    [products, addProductToCart, isMy],
   );
 
   function handleSearchKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
@@ -210,7 +222,11 @@ export default function PosClient({
       prev.map((c) => {
         if (c.productId !== productId) return c;
         if (nextQty > c.maxStock) {
-          toast.warning(`လက်ကျန် ${c.maxStock} ${c.unit} သာရှိပါသည်`);
+          toast.warning(
+            isMy
+              ? `လက်ကျန် ${c.maxStock} ${c.unit} သာရှိပါသည်`
+              : `Only ${c.maxStock} ${c.unit} in stock`,
+          );
           return { ...c, quantity: c.maxStock };
         }
         return { ...c, quantity: nextQty };
@@ -270,7 +286,11 @@ export default function PosClient({
     if (isPending || cart.length === 0) return;
 
     if (balanceDue > 0 && !selectedCustomerId && !newCustomerName.trim()) {
-      toast.error("အကြွေး/တစ်ဝက်ပေး ဘောင်ချာအတွက် ဝယ်သူအမည် ရွေးချယ်ပါ");
+      toast.error(
+        isMy
+          ? "အကြွေး/တစ်ဝက်ပေး ဘောင်ချာအတွက် ဝယ်သူအမည် ရွေးချယ်ပါ"
+          : "Select or enter a customer name for credit/partial sales",
+      );
       return;
     }
 
@@ -343,7 +363,9 @@ export default function PosClient({
       setNote("");
       setMobileCartOpen(false);
       setLastCompletedVoucher(syntheticVoucher);
-      toast.success("ဘောင်ချာဖြတ်ပြီးပါပြီ ✓");
+      toast.success(
+        isMy ? "ဘောင်ချာဖြတ်ပြီးပါပြီ ✓" : "Sale recorded successfully ✓",
+      );
     });
   }
 
@@ -353,9 +375,7 @@ export default function PosClient({
       {cart.length === 0 ? (
         <div className="py-10 text-center space-y-2 border border-dashed border-[#2B324B] rounded-2xl bg-[#0E111B]/60">
           <ShoppingCart className="w-7 h-7 text-slate-500 mx-auto" />
-          <p className="text-xs text-slate-400">
-            ဘယ်ဘက်မှ ပစ္စည်းကတ်များကို တို့၍ ထည့်သွင်းပါ
-          </p>
+          <p className="text-xs text-slate-400">{t.emptyCartHint}</p>
         </div>
       ) : (
         <div className="space-y-2 max-h-64 overflow-y-auto pr-0.5">
@@ -439,7 +459,7 @@ export default function PosClient({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label className="block text-[11px] font-semibold text-slate-400 mb-1">
-                Customer
+                {t.customer}
               </label>
               <EntityCombobox
                 options={customerOptions}
@@ -451,21 +471,21 @@ export default function PosClient({
                 allowClear
                 placeholder={
                   newCustomerName
-                    ? `New: ${newCustomerName}`
-                    : "Walk-in Customer"
+                    ? `${t.newCustomer}: ${newCustomerName}`
+                    : t.walkInCustomer
                 }
-                searchPlaceholder="Search or type name..."
+                searchPlaceholder={t.searchOrTypeName}
                 onQuickCreate={(typed) => {
                   setSelectedCustomerId("");
                   setNewCustomerName(typed);
                 }}
-                quickCreateLabel="New customer"
+                quickCreateLabel={t.newCustomer}
               />
             </div>
 
             <div>
               <label className="block text-[11px] font-semibold text-slate-400 mb-1">
-                Sale Date
+                {t.saleDate}
               </label>
               <DatePicker value={orderDate} onChange={setOrderDate} />
             </div>
@@ -475,7 +495,7 @@ export default function PosClient({
           <div className="grid grid-cols-2 gap-2.5">
             <div>
               <label className="block text-[11px] font-semibold text-slate-400 mb-1">
-                Discount (MMK)
+                {t.discountMmk}
               </label>
               <Input
                 type="number"
@@ -487,7 +507,7 @@ export default function PosClient({
             </div>
             <div>
               <label className="block text-[11px] font-semibold text-slate-400 mb-1">
-                Delivery Fee (ပို့ခ)
+                {t.deliveryFeeMmk}
               </label>
               <Input
                 type="number"
@@ -504,9 +524,9 @@ export default function PosClient({
             <div className="grid grid-cols-3 gap-1.5">
               {(
                 [
-                  { id: "FULL", label: "Full Paid" },
-                  { id: "PARTIAL", label: "Partial" },
-                  { id: "UNPAID", label: "Credit" },
+                  { id: "FULL", label: t.fullPaid },
+                  { id: "PARTIAL", label: t.partial },
+                  { id: "UNPAID", label: t.credit },
                 ] as const
               ).map((m) => (
                 <button
@@ -530,7 +550,7 @@ export default function PosClient({
                 required
                 min={1}
                 max={grandTotal}
-                placeholder="Paid amount now (MMK)..."
+                placeholder={t.paidNowPlaceholder}
                 value={partialPaidInput}
                 onChange={(e) => setPartialPaidInput(e.target.value)}
                 className="h-9 rounded-xl bg-[#0E111B] border-[#2B324B] font-mono text-xs text-slate-100"
@@ -546,7 +566,7 @@ export default function PosClient({
           </div>
 
           <Input
-            placeholder="Note / Delivery address (optional)"
+            placeholder={t.posNotePlaceholder}
             value={note}
             onChange={(e) => setNote(e.target.value)}
             className="h-9 rounded-xl bg-[#0E111B] border-[#2B324B] text-xs text-slate-100"
@@ -555,37 +575,39 @@ export default function PosClient({
           {/* Summary Box */}
           <div className="rounded-2xl bg-[#0E111B] border border-[#2B324B] p-3.5 space-y-1.5 text-xs">
             <div className="flex justify-between text-slate-400">
-              <span>Subtotal ({totalUnits} items)</span>
+              <span>
+                {t.subtotal} ({totalUnits} {t.itemsLabel})
+              </span>
               <span className="font-mono text-slate-200">
                 {formatMMK(subtotal)}
               </span>
             </div>
             {parsedDiscount > 0 && (
               <div className="flex justify-between text-rose-300">
-                <span>Discount</span>
+                <span>{t.discount}</span>
                 <span className="font-mono">-{formatMMK(parsedDiscount)}</span>
               </div>
             )}
             {parsedDelivery > 0 && (
               <div className="flex justify-between text-sky-300">
-                <span>Delivery Fee</span>
+                <span>{t.deliveryFee}</span>
                 <span className="font-mono">+{formatMMK(parsedDelivery)}</span>
               </div>
             )}
             <div className="flex justify-between font-bold text-sm text-white pt-1 border-t border-[#252B42]">
-              <span>Grand Total</span>
+              <span>{t.grandTotal}</span>
               <span className="font-mono text-base">
                 {formatMMK(grandTotal)}
               </span>
             </div>
             {balanceDue > 0 && (
               <div className="flex justify-between text-amber-300 font-semibold">
-                <span>Credit Due</span>
+                <span>{t.creditDue}</span>
                 <span className="font-mono">{formatMMK(balanceDue)}</span>
               </div>
             )}
             <div className="flex justify-between text-[11px] text-emerald-400">
-              <span>Est. Gross Profit</span>
+              <span>{t.estProfit}</span>
               <span className="font-mono">
                 {estProfit >= 0 ? "+" : ""}
                 {formatMMK(estProfit)}
@@ -593,12 +615,11 @@ export default function PosClient({
             </div>
           </div>
 
-          <SubmitButton
-            loading={isPending}
-            loadingText="ဘောင်ချာဖြတ်နေပါသည်..."
-          >
+          <SubmitButton loading={isPending} loadingText={t.completingSale}>
             <CheckCircle2 className="w-4 h-4" />
-            <span>Complete Sale • {formatMMK(grandTotal)}</span>
+            <span>
+              {t.completeSale} • {formatMMK(grandTotal)}
+            </span>
           </SubmitButton>
         </>
       )}
@@ -612,11 +633,9 @@ export default function PosClient({
         <div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white flex items-center gap-2">
             <Sparkles className="w-5 h-5 text-rose-400" />
-            <span>POS Counter (အမြန်အရောင်းကောင်တာ)</span>
+            <span>{t.posTitle}</span>
           </h1>
-          <p className="text-xs text-slate-400 mt-0.5">
-            Tap items or scan barcodes to build a voucher in seconds
-          </p>
+          <p className="text-xs text-slate-400 mt-0.5">{t.posSubtitle}</p>
         </div>
 
         {/* Retail / Wholesale Switcher + Last Voucher Shortcut */}
@@ -628,7 +647,7 @@ export default function PosClient({
               className="px-3 py-2 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 text-xs font-semibold inline-flex items-center gap-1.5"
             >
               <Receipt className="w-3.5 h-3.5" />
-              <span>Last Voucher</span>
+              <span>{t.lastVoucher}</span>
             </button>
           )}
 
@@ -642,7 +661,7 @@ export default function PosClient({
                   : "text-slate-400 hover:text-slate-200"
               }`}
             >
-              လက်လီ (Retail)
+              {t.retail}
             </button>
             <button
               type="button"
@@ -653,7 +672,7 @@ export default function PosClient({
                   : "text-slate-400 hover:text-slate-200"
               }`}
             >
-              လက်ကား (Wholesale)
+              {t.wholesale}
             </button>
           </div>
         </div>
@@ -672,7 +691,7 @@ export default function PosClient({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 onKeyDown={handleSearchKeyDown}
-                placeholder="Search name or scan barcode (Enter)..."
+                placeholder={t.posSearchPlaceholder}
                 className="pl-10 pr-4 h-10 rounded-2xl bg-[#171B2B] border-[#2C334D] text-sm text-slate-100"
               />
             </div>
@@ -684,7 +703,7 @@ export default function PosClient({
               title="Scan Barcode with Phone Camera"
             >
               <Camera className="w-4 h-4" />
-              <span>Scan</span>
+              <span>{t.scan}</span>
             </button>
           </div>
 
@@ -700,7 +719,7 @@ export default function PosClient({
                     : "bg-[#171B2B] text-slate-400 border-[#2C334D]"
                 }`}
               >
-                All ({products.length})
+                {t.all} ({products.length})
               </button>
               {categories.map((cat) => (
                 <button
@@ -723,9 +742,7 @@ export default function PosClient({
           {visibleProducts.length === 0 ? (
             <div className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-10 text-center space-y-2">
               <Package className="w-8 h-8 text-slate-500 mx-auto" />
-              <p className="text-sm text-slate-400">
-                ကိုက်ညီသော ကုန်ပစ္စည်း မတွေ့ပါ။
-              </p>
+              <p className="text-sm text-slate-400">{t.noMatchingProducts}</p>
             </div>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
@@ -798,7 +815,7 @@ export default function PosClient({
                             : "bg-[#0E111B] text-emerald-300"
                         }`}
                       >
-                        {isOut ? "Out" : `${p.currentStock} ${p.unit}`}
+                        {isOut ? t.outOfStock : `${p.currentStock} ${p.unit}`}
                       </span>
                     </div>
                   </button>
@@ -815,7 +832,7 @@ export default function PosClient({
               <div className="flex items-center gap-2">
                 <ShoppingCart className="w-4 h-4 text-rose-400" />
                 <h2 className="font-bold text-sm text-white">
-                  Current Voucher ({totalUnits})
+                  {t.currentVoucher} ({totalUnits})
                 </h2>
               </div>
               {cart.length > 0 && (
@@ -824,7 +841,7 @@ export default function PosClient({
                   onClick={() => setCart([])}
                   className="text-xs text-slate-400 hover:text-rose-300"
                 >
-                  Clear
+                  {t.clear}
                 </button>
               )}
             </div>
@@ -847,7 +864,7 @@ export default function PosClient({
                 {totalUnits}
               </span>
               <span className="text-xs sm:text-sm font-semibold">
-                View Cart &amp; Checkout
+                {t.viewCartCheckout}
               </span>
             </div>
             <span className="font-mono text-sm font-bold">
@@ -861,8 +878,8 @@ export default function PosClient({
       <BottomDrawer
         open={mobileCartOpen}
         onClose={() => setMobileCartOpen(false)}
-        title={`POS Checkout (${totalUnits} items)`}
-        subtitle="Adjust quantities, select customer & complete sale"
+        title={`${t.posCheckout} (${totalUnits} ${t.itemsLabel})`}
+        subtitle={t.posCheckoutSubtitle}
       >
         {checkoutFormContent}
       </BottomDrawer>

@@ -8,6 +8,7 @@ import {
   updateAccountingLockAction,
 } from "@/actions/settings.actions";
 import { exportAccountingExcelAction } from "@/actions/export.actions";
+import { useLanguage } from "@/lib/i18n";
 import { SubmitButton } from "@/components/ui/SubmitButton";
 import {
   Store,
@@ -42,6 +43,9 @@ export default function SettingsClient({
   accountingLockDate: string | null;
   todayISO: string;
 }) {
+  const { lang } = useLanguage();
+  const isMy = lang === "my";
+
   const [name, setName] = useState(initialProfile.name);
   const [shopPhone, setShopPhone] = useState(initialProfile.shopPhone);
   const [shopAddress, setShopAddress] = useState(initialProfile.shopAddress);
@@ -81,7 +85,11 @@ export default function SettingsClient({
       if (res?.error) {
         toast.error(res.error);
       } else {
-        toast.success("Shop & voucher profile updated");
+        toast.success(
+          isMy
+            ? "ဆိုင်နှင့် ဘောင်ချာအချက်အလက်များ သိမ်းဆည်းပြီးပါပြီ"
+            : "Shop & voucher profile updated",
+        );
       }
     });
   }
@@ -111,9 +119,17 @@ export default function SettingsClient({
       link.click();
       URL.revokeObjectURL(url);
 
-      toast.success(`Exported ${res.filename}`);
+      toast.success(
+        isMy
+          ? `${res.filename} ကို ဒေါင်းလုဒ်ဆွဲပြီးပါပြီ`
+          : `Exported ${res.filename}`,
+      );
     } catch {
-      toast.error("Failed to generate Excel report");
+      toast.error(
+        isMy
+          ? "Excel ဖိုင် ထုတ်ယူရာတွင် အမှားဖြစ်ပွားပါသည်"
+          : "Failed to generate Excel report",
+      );
     } finally {
       setExporting(false);
     }
@@ -133,7 +149,11 @@ export default function SettingsClient({
         toast.error(res.error);
       } else {
         setLockDate(lastDayPrevMonth);
-        toast.success(`Locked closed month up to ${lastDayPrevMonth}`);
+        toast.success(
+          isMy
+            ? `${lastDayPrevMonth} ရက်နေ့အထိ စာရင်းပိတ်သိမ်းပြီးပါပြီ`
+            : `Locked closed month up to ${lastDayPrevMonth}`,
+        );
       }
     });
   }
@@ -142,7 +162,11 @@ export default function SettingsClient({
     e.preventDefault();
     if (isPending) return;
     if (newPassword !== confirmNewPassword) {
-      toast.error("New passwords do not match");
+      toast.error(
+        isMy
+          ? "စကားဝှက်အသစ် နှစ်ခု တူညီမှုမရှိပါ"
+          : "New passwords do not match",
+      );
       return;
     }
     startTransition(async () => {
@@ -157,7 +181,11 @@ export default function SettingsClient({
         setCurrentPassword("");
         setNewPassword("");
         setConfirmNewPassword("");
-        toast.success("Password changed successfully");
+        toast.success(
+          isMy
+            ? "စကားဝှက် ပြောင်းလဲပြီးပါပြီ"
+            : "Password changed successfully",
+        );
       }
     });
   }
@@ -166,11 +194,12 @@ export default function SettingsClient({
     <div className="max-w-4xl mx-auto space-y-6 pb-8">
       <div className="animate-fade-up">
         <h1 className="text-2xl font-bold tracking-tight text-white">
-          Shop &amp; Voucher Settings
+          {isMy ? "ဆိုင်နှင့် ဘောင်ချာ ဆက်တင်များ" : "Shop & Voucher Settings"}
         </h1>
         <p className="text-sm text-slate-400 mt-0.5">
-          Download monthly closing Excel reports, lock closed periods, and
-          customize receipts
+          {isMy
+            ? "လချုပ် Excel စာရင်းထုတ်ယူခြင်း၊ စာရင်းပိတ်သိမ်းခြင်းနှင့် ဘောင်ချာဒီဇိုင်း ပြင်ဆင်ပါ"
+            : "Download monthly closing Excel reports, lock closed periods, and customize receipts"}
         </p>
       </div>
 
@@ -183,11 +212,14 @@ export default function SettingsClient({
             </div>
             <div>
               <h2 className="font-bold text-base text-white">
-                Monthly Closing &amp; Excel Backup (.xlsx)
+                {isMy
+                  ? "လချုပ်စာရင်းနှင့် Excel Backup (.xlsx)"
+                  : "Monthly Closing & Excel Backup (.xlsx)"}
               </h2>
               <p className="text-xs text-slate-400">
-                Download 6-sheet accounting workbook (Summary, Sales, Inventory,
-                Stock, Due Ledger, Cashbook)
+                {isMy
+                  ? "စာရင်းချုပ်၊ အရောင်း၊ ကုန်ပစ္စည်း၊ Stock၊ အကြွေးနှင့် ငွေစာရင်း ၆ မျက်နှာပါ Excel ဖိုင် ထုတ်ယူပါ"
+                  : "Download 6-sheet accounting workbook (Summary, Sales, Inventory, Stock, Due Ledger, Cashbook)"}
               </p>
             </div>
           </div>
@@ -205,7 +237,7 @@ export default function SettingsClient({
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
-                Monthly Closing (လချုပ်)
+                {isMy ? "လအလိုက် စာရင်းချုပ်" : "Monthly Closing"}
               </button>
               <button
                 type="button"
@@ -216,7 +248,7 @@ export default function SettingsClient({
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
-                All-Time Backup (စာရင်းအားလုံး)
+                {isMy ? "စာရင်းအားလုံး Backup" : "All-Time Backup"}
               </button>
             </div>
 
@@ -242,7 +274,13 @@ export default function SettingsClient({
               <Download className="w-4 h-4" />
             )}
             <span>
-              {exporting ? "Generating Excel..." : "Download Excel (.xlsx)"}
+              {exporting
+                ? isMy
+                  ? "Excel ဖိုင် ထုတ်ယူနေပါသည်..."
+                  : "Generating Excel..."
+                : isMy
+                  ? "Excel ဖိုင် ဒေါင်းလုဒ်ဆွဲမည်"
+                  : "Download Excel (.xlsx)"}
             </span>
           </button>
         </div>
@@ -257,11 +295,14 @@ export default function SettingsClient({
             </div>
             <div>
               <h2 className="font-bold text-base text-white">
-                Month-End Period Lock (လချုပ်စာရင်း ပိတ်သိမ်းခြင်း)
+                {isMy
+                  ? "လချုပ်စာရင်း ပိတ်သိမ်းခြင်း"
+                  : "Month-End Period Lock"}
               </h2>
               <p className="text-xs text-slate-400">
-                Prevent adding, editing, or voiding records on or before the
-                locked date
+                {isMy
+                  ? "ပိတ်သိမ်းထားသည့် ရက်စွဲနှင့် ၎င်းမတိုင်မီ စာရင်းများကို ပြင်ဆင်/ဖျက်ခြင်း မပြုနိုင်အောင် ကာကွယ်ပါ"
+                  : "Prevent adding, editing, or voiding records on or before the locked date"}
               </p>
             </div>
           </div>
@@ -273,7 +314,13 @@ export default function SettingsClient({
                 : "bg-emerald-500/15 text-emerald-300 border-emerald-500/40"
             }`}
           >
-            {lockDate ? `Locked ≤ ${lockDate}` : "All Periods Open"}
+            {lockDate
+              ? isMy
+                ? `${lockDate} အထိ ပိတ်ထားသည်`
+                : `Locked ≤ ${lockDate}`
+              : isMy
+                ? "ရက်စွဲအားလုံး ဖွင့်ထားသည်"
+                : "All Periods Open"}
           </span>
         </div>
 
@@ -296,14 +343,18 @@ export default function SettingsClient({
                     toast.error(res.error);
                   } else {
                     setLockDate(lockDateInput);
-                    toast.success(`Books locked up to ${lockDateInput}`);
+                    toast.success(
+                      isMy
+                        ? `${lockDateInput} ရက်နေ့အထိ စာရင်းပိတ်သိမ်းပြီးပါပြီ`
+                        : `Books locked up to ${lockDateInput}`,
+                    );
                   }
                 })
               }
               className="px-4 py-2 bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white text-xs font-semibold rounded-2xl inline-flex items-center gap-1.5 transition-all"
             >
               <Lock className="w-3.5 h-3.5" />
-              <span>Lock Up To Date</span>
+              <span>{isMy ? "ရွေးထားသည့်ရက်အထိ ပိတ်မည်" : "Lock Up To Date"}</span>
             </button>
 
             <button
@@ -312,7 +363,7 @@ export default function SettingsClient({
               onClick={handleLockLastMonth}
               className="px-3.5 py-2 bg-[#0E111B] hover:bg-[#232940] text-amber-300 border border-amber-500/35 text-xs font-semibold rounded-2xl transition-all"
             >
-              Lock Last Month
+              {isMy ? "ပြီးခဲ့သည့်လ ပိတ်မည်" : "Lock Last Month"}
             </button>
           </div>
 
@@ -328,14 +379,18 @@ export default function SettingsClient({
                   } else {
                     setLockDate(null);
                     setLockDateInput("");
-                    toast.success("All accounting periods unlocked");
+                    toast.success(
+                      isMy
+                        ? "စာရင်းပိတ်သိမ်းမှု အားလုံး ပြန်ဖွင့်ပြီးပါပြီ"
+                        : "All accounting periods unlocked",
+                    );
                   }
                 })
               }
               className="px-3.5 py-2 bg-[#0E111B] hover:bg-[#232940] text-slate-300 border border-[#2C334D] text-xs font-semibold rounded-2xl inline-flex items-center gap-1.5 self-start sm:self-auto transition-all"
             >
               <Unlock className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Unlock All</span>
+              <span>{isMy ? "အားလုံး ပြန်ဖွင့်မည်" : "Unlock All"}</span>
             </button>
           )}
         </div>
@@ -353,10 +408,14 @@ export default function SettingsClient({
             </div>
             <div>
               <h2 className="font-bold text-base text-white">
-                Shop &amp; Receipt Details
+                {isMy
+                  ? "ဆိုင်နှင့် ဘောင်ချာ အချက်အလက်များ"
+                  : "Shop & Receipt Details"}
               </h2>
               <p className="text-xs text-slate-400">
-                Appears at the top and bottom of every customer voucher
+                {isMy
+                  ? "ဝယ်သူဘောင်ချာတိုင်း၏ အပေါ်နှင့် အောက်ခြေတွင် ဖော်ပြပေးမည့် အချက်အလက်များ"
+                  : "Appears at the top and bottom of every customer voucher"}
               </p>
             </div>
           </div>
@@ -364,7 +423,7 @@ export default function SettingsClient({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Shop / Business Name
+                {isMy ? "ဆိုင် / လုပ်ငန်း အမည်" : "Shop / Business Name"}
               </label>
               <input
                 type="text"
@@ -378,7 +437,7 @@ export default function SettingsClient({
 
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Shop Phone / Viber
+                {isMy ? "ဆိုင် ဖုန်းနံပါတ် / Viber" : "Shop Phone / Viber"}
               </label>
               <div className="relative">
                 <Phone className="w-4 h-4 text-rose-400 absolute left-3.5 top-3" />
@@ -395,7 +454,7 @@ export default function SettingsClient({
 
           <div>
             <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-              Shop Address
+              {isMy ? "ဆိုင် လိပ်စာ" : "Shop Address"}
             </label>
             <div className="relative">
               <MapPin className="w-4 h-4 text-rose-400 absolute left-3.5 top-3" />
@@ -403,7 +462,11 @@ export default function SettingsClient({
                 type="text"
                 value={shopAddress}
                 onChange={(e) => setShopAddress(e.target.value)}
-                placeholder="e.g. No. 12, Pyay Road, Yangon"
+                placeholder={
+                  isMy
+                    ? "ဥပမာ - အမှတ် ၁၂၊ ပြည်လမ်း၊ ရန်ကုန်"
+                    : "e.g. No. 12, Pyay Road, Yangon"
+                }
                 className="w-full pl-10 pr-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100 focus:outline-none focus:border-rose-500"
               />
             </div>
@@ -411,7 +474,7 @@ export default function SettingsClient({
 
           <div>
             <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-              Voucher Footer Message
+              {isMy ? "ဘောင်ချာ အောက်ခြေစာသား" : "Voucher Footer Message"}
             </label>
             <div className="relative">
               <FileText className="w-4 h-4 text-rose-400 absolute left-3.5 top-3" />
@@ -419,7 +482,11 @@ export default function SettingsClient({
                 type="text"
                 value={receiptFooter}
                 onChange={(e) => setReceiptFooter(e.target.value)}
-                placeholder="Thank you for shopping with us!"
+                placeholder={
+                  isMy
+                    ? "ဝယ်ယူအားပေးမှုကို ကျေးဇူးတင်ပါသည်!"
+                    : "Thank you for shopping with us!"
+                }
                 className="w-full pl-10 pr-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100 focus:outline-none focus:border-rose-500"
               />
             </div>
@@ -428,23 +495,25 @@ export default function SettingsClient({
           <SubmitButton
             fullWidth={false}
             loading={isPending}
-            loadingText="ဆက်တင်များ သိမ်းနေပါသည်..."
+            loadingText={
+              isMy ? "ဆက်တင်များ သိမ်းနေပါသည်..." : "Saving settings..."
+            }
             className="py-2.5"
           >
             <CheckCircle2 className="w-4 h-4" />
-            <span>Save Shop Settings</span>
+            <span>{isMy ? "ဆိုင်ဆက်တင် သိမ်းမည်" : "Save Shop Settings"}</span>
           </SubmitButton>
         </form>
 
         {/* Live Mini Voucher Preview */}
         <div className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-5 space-y-3">
           <p className="text-xs font-semibold text-slate-400">
-            Live Voucher Preview
+            {isMy ? "ဘောင်ချာ နမူနာပုံစံ" : "Live Voucher Preview"}
           </p>
           <div className="rounded-2xl bg-white text-slate-900 p-4 shadow-lg space-y-2.5 text-xs">
             <div className="text-center border-b border-dashed border-slate-300 pb-2.5">
               <p className="font-bold text-sm text-slate-900">
-                {name || "Shop Name"}
+                {name || (isMy ? "ဆိုင်အမည်" : "Shop Name")}
               </p>
               {shopPhone && (
                 <p className="text-[11px] text-slate-600 mt-0.5">
@@ -472,13 +541,15 @@ export default function SettingsClient({
 
             <div className="border-y border-dashed border-slate-300 py-2 space-y-1">
               <div className="flex justify-between">
-                <span>Sample Item ×1 pcs</span>
+                <span>
+                  {isMy ? "နမူနာပစ္စည်း ×1 pcs" : "Sample Item ×1 pcs"}
+                </span>
                 <span className="font-mono font-semibold">15,000 Ks</span>
               </div>
             </div>
 
             <div className="flex justify-between font-bold text-sm">
-              <span>Total</span>
+              <span>{isMy ? "စုစုပေါင်း" : "Total"}</span>
               <span className="font-mono">15,000 Ks</span>
             </div>
 
@@ -503,10 +574,10 @@ export default function SettingsClient({
             </div>
             <div>
               <h2 className="font-bold text-base text-white">
-                Change Account Password
+                {isMy ? "စကားဝှက် ပြောင်းလဲရန်" : "Change Account Password"}
               </h2>
               <p className="text-xs text-slate-400">
-                Signed in as{" "}
+                {isMy ? "လက်ရှိအကောင့်: " : "Signed in as "}
                 <span className="font-mono text-slate-200">
                   @{initialProfile.username}
                 </span>
@@ -524,14 +595,22 @@ export default function SettingsClient({
             ) : (
               <Eye className="w-3.5 h-3.5" />
             )}
-            <span>{showPw ? "Hide" : "Show"}</span>
+            <span>
+              {showPw
+                ? isMy
+                  ? "ဖျောက်မည်"
+                  : "Hide"
+                : isMy
+                  ? "ပြမည်"
+                  : "Show"}
+            </span>
           </button>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
           <div>
             <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-              Current Password
+              {isMy ? "လက်ရှိ စကားဝှက်" : "Current Password"}
             </label>
             <input
               type={showPw ? "text" : "password"}
@@ -545,7 +624,7 @@ export default function SettingsClient({
 
           <div>
             <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-              New Password
+              {isMy ? "စကားဝှက် အသစ်" : "New Password"}
             </label>
             <input
               type={showPw ? "text" : "password"}
@@ -553,14 +632,14 @@ export default function SettingsClient({
               minLength={4}
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              placeholder="Min 4 chars"
+              placeholder={isMy ? "အနည်းဆုံး ၄ လုံး" : "Min 4 chars"}
               className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100 focus:outline-none focus:border-rose-500"
             />
           </div>
 
           <div>
             <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-              Confirm New Password
+              {isMy ? "စကားဝှက် အသစ် ထပ်ရိုက်ပါ" : "Confirm New Password"}
             </label>
             <input
               type={showPw ? "text" : "password"}
@@ -568,7 +647,7 @@ export default function SettingsClient({
               minLength={4}
               value={confirmNewPassword}
               onChange={(e) => setConfirmNewPassword(e.target.value)}
-              placeholder="Re-enter password"
+              placeholder={isMy ? "ထပ်မံရိုက်ထည့်ပါ" : "Re-enter password"}
               className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100 focus:outline-none focus:border-rose-500"
             />
           </div>
@@ -578,10 +657,12 @@ export default function SettingsClient({
           variant="secondary"
           fullWidth={false}
           loading={isPending}
-          loadingText="စကားဝှက် ပြောင်းနေပါသည်..."
+          loadingText={
+            isMy ? "စကားဝှက် ပြောင်းနေပါသည်..." : "Updating password..."
+          }
           className="py-2.5"
         >
-          Update Password
+          {isMy ? "စကားဝှက် ပြောင်းလဲမည်" : "Update Password"}
         </SubmitButton>
       </form>
     </div>

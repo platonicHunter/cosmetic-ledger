@@ -15,6 +15,7 @@ import {
   bulkImportProductsAction,
   createShopCategoryAction,
 } from "@/actions/stock.actions";
+import { useLanguage } from "@/lib/i18n";
 import BottomDrawer from "@/components/shared/BottomDrawer";
 import DatePicker from "@/components/shared/DatePicker";
 import EntityCombobox from "@/components/shared/EntityCombobox";
@@ -83,18 +84,18 @@ type CategoryOption = { id: string; name: string; isOwn?: boolean };
 type SupplierOption = { id: string; name: string; phone: string | null };
 
 const UNIT_PRESETS = [
-  { value: "pcs", label: "pcs (ခု)" },
-  { value: "bottle", label: "bottle (ပုလင်း)" },
-  { value: "box", label: "box (ဘူး / သေတ္တာ)" },
-  { value: "pack", label: "pack (ထုပ်)" },
-  { value: "tube", label: "tube (တောင့်)" },
-  { value: "jar", label: "jar (ဘူးဝိုင်း)" },
-  { value: "set", label: "set (စုံ)" },
-  { value: "bag", label: "bag (အိတ်)" },
-  { value: "can", label: "can (သံဘူး)" },
-  { value: "strip", label: "strip (ကတ်)" },
-  { value: "kg", label: "kg (ကီလို)" },
-  { value: "ml", label: "ml (မီလီလီတာ)" },
+  { value: "pcs", en: "pcs", my: "pcs (ခု)" },
+  { value: "bottle", en: "bottle", my: "bottle (ပုလင်း)" },
+  { value: "box", en: "box", my: "box (ဘူး / သေတ္တာ)" },
+  { value: "pack", en: "pack", my: "pack (ထုပ်)" },
+  { value: "tube", en: "tube", my: "tube (တောင့်)" },
+  { value: "jar", en: "jar", my: "jar (ဘူးဝိုင်း)" },
+  { value: "set", en: "set", my: "set (စုံ)" },
+  { value: "bag", en: "bag", my: "bag (အိတ်)" },
+  { value: "can", en: "can", my: "can (သံဘူး)" },
+  { value: "strip", en: "strip", my: "strip (ကတ်)" },
+  { value: "kg", en: "kg", my: "kg (ကီလို)" },
+  { value: "ml", en: "ml", my: "ml (မီလီလီတာ)" },
 ];
 
 function getDaysUntil(fromISO: string, toISO: string): number {
@@ -106,9 +107,11 @@ function getDaysUntil(fromISO: string, toISO: string): number {
 function UnitDropdownInput({
   value,
   onChange,
+  isMy,
 }: {
   value: string;
   onChange: (val: string) => void;
+  isMy: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -127,7 +130,7 @@ function UnitDropdownInput({
     ? UNIT_PRESETS.filter(
         (u) =>
           u.value.toLowerCase().includes(value.trim().toLowerCase()) ||
-          u.label.toLowerCase().includes(value.trim().toLowerCase()),
+          u.my.toLowerCase().includes(value.trim().toLowerCase()),
       )
     : UNIT_PRESETS;
 
@@ -181,7 +184,7 @@ function UnitDropdownInput({
                     : "text-slate-200 hover:bg-[#22283E]"
                 }`}
               >
-                <span>{item.label}</span>
+                <span>{isMy ? item.my : item.en}</span>
                 {isSelected && <Check className="w-3.5 h-3.5 text-rose-400" />}
               </button>
             );
@@ -205,6 +208,9 @@ export default function ProductsClient({
   movements: StockMovementRow[];
   todayISO: string;
 }) {
+  const { lang, t } = useLanguage();
+  const isMy = lang === "my";
+
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("ALL");
   const [stockFilter, setStockFilter] = useState<
@@ -212,7 +218,7 @@ export default function ProductsClient({
   >("ACTIVE");
   const [isPending, startTransition] = useTransition();
 
-  // Shop Categories local list (updates immediately when user adds new category)
+  // Shop Categories local list
   const [categoryList, setCategoryList] =
     useState<CategoryOption[]>(categories);
   const [newCatOpen, setNewCatOpen] = useState(false);
@@ -363,7 +369,11 @@ export default function ProductsClient({
         setPCategoryId(added.id);
         setNewCatName("");
         setNewCatOpen(false);
-        toast.success(`Category "${added.name}" ထည့်သွင်းပြီးပါပြီ`);
+        toast.success(
+          isMy
+            ? `Category "${added.name}" ထည့်သွင်းပြီးပါပြီ`
+            : `Category "${added.name}" added`,
+        );
       }
     } finally {
       setCreatingCat(false);
@@ -416,7 +426,7 @@ export default function ProductsClient({
         if (res?.error) toast.error(res.error);
         else {
           setProductDrawerOpen(false);
-          toast.success("Product updated");
+          toast.success(isMy ? "ပြင်ဆင်သိမ်းဆည်းပြီးပါပြီ" : "Product updated");
         }
       } else {
         const res = await createProductAction({
@@ -435,7 +445,7 @@ export default function ProductsClient({
         if (res?.error) toast.error(res.error);
         else {
           setProductDrawerOpen(false);
-          toast.success("Product added");
+          toast.success(isMy ? "ပစ္စည်းအသစ် ထည့်သွင်းပြီးပါပြီ" : "Product added");
         }
       }
     });
@@ -458,9 +468,11 @@ export default function ProductsClient({
       else {
         setStockInOpen(false);
         toast.success(
-          siCostMode === "WAC"
-            ? "Stock added & Weighted Average Cost updated"
-            : "Stock-In recorded",
+          isMy
+            ? "အဝယ်စာရင်း သွင်းပြီးပါပြီ"
+            : siCostMode === "WAC"
+              ? "Stock added & Weighted Average Cost updated"
+              : "Stock-In recorded",
         );
       }
     });
@@ -484,7 +496,9 @@ export default function ProductsClient({
       if (res?.error) toast.error(res.error);
       else {
         setAdjOpen(false);
-        toast.success("Stock adjustment saved");
+        toast.success(
+          isMy ? "စာရင်းညှိ သိမ်းဆည်းပြီးပါပြီ" : "Stock adjustment saved",
+        );
       }
     });
   }
@@ -505,7 +519,9 @@ export default function ProductsClient({
       a.click();
       URL.revokeObjectURL(url);
     } catch {
-      toast.error("Template ဒေါင်းလုဒ်ဆွဲမရပါ");
+      toast.error(
+        isMy ? "Template ဒေါင်းလုဒ်ဆွဲမရပါ" : "Failed to download template",
+      );
     } finally {
       setDownloadingTpl(false);
     }
@@ -535,9 +551,13 @@ export default function ProductsClient({
         setImportOpen(false);
         setImportFile(null);
         toast.success(
-          `ပစ္စည်း ${res.importedCount} မျိုး ထည့်သွင်းပြီးပါပြီ${
-            skipped > 0 ? ` (ရှိပြီးသား ${skipped} ခု ကျော်ခဲ့သည်)` : ""
-          }`,
+          isMy
+            ? `ပစ္စည်း ${res.importedCount} မျိုး ထည့်သွင်းပြီးပါပြီ${
+                skipped > 0 ? ` (ရှိပြီးသား ${skipped} ခု ကျော်ခဲ့သည်)` : ""
+              }`
+            : `Imported ${res.importedCount} products${
+                skipped > 0 ? ` (${skipped} duplicates skipped)` : ""
+              }`,
         );
       }
     });
@@ -565,12 +585,9 @@ export default function ProductsClient({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-fade-up">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-white">
-            Products &amp; Inventory
+            {t.productsTitle}
           </h1>
-          <p className="text-sm text-slate-400 mt-0.5">
-            Manage stock levels, Barcode, Wholesale prices, Expiry dates &amp;
-            WAC
-          </p>
+          <p className="text-sm text-slate-400 mt-0.5">{t.productsSubtitle}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -580,7 +597,7 @@ export default function ProductsClient({
             className="rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm"
           >
             <ArrowDownToLine className="w-4 h-4 mr-1.5" />
-            Stock In
+            {t.stockIn}
           </Button>
 
           <Button
@@ -590,7 +607,7 @@ export default function ProductsClient({
             className="rounded-2xl bg-[#171B2B] hover:bg-[#232940] text-slate-200 border-[#2C334D] text-xs sm:text-sm"
           >
             <SlidersHorizontal className="w-4 h-4 mr-1.5 text-amber-400" />
-            Adjust
+            {t.adjust}
           </Button>
 
           <Button
@@ -604,7 +621,7 @@ export default function ProductsClient({
             className="rounded-2xl bg-[#171B2B] hover:bg-[#232940] text-sky-300 border-[#2C334D] text-xs sm:text-sm"
           >
             <FileSpreadsheet className="w-4 h-4 mr-1.5" />
-            Import Excel
+            {t.importExcel}
           </Button>
 
           <Button
@@ -613,7 +630,7 @@ export default function ProductsClient({
             className="rounded-2xl bg-linear-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white text-xs sm:text-sm"
           >
             <Plus className="w-4 h-4 mr-1.5" />
-            Add Product
+            {t.addProduct}
           </Button>
         </div>
       </div>
@@ -623,7 +640,7 @@ export default function ProductsClient({
         <Card className="bg-[#171B2B] border-[#2C334D] rounded-2xl">
           <CardContent className="p-3.5 sm:p-4">
             <p className="text-[11px] sm:text-xs text-slate-400">
-              Active Items
+              {t.activeItems}
             </p>
             <p className="font-mono text-base sm:text-xl font-bold text-white mt-1">
               {activeProducts.length}
@@ -647,7 +664,7 @@ export default function ProductsClient({
           <div className="p-3.5 sm:p-4">
             <div className="flex items-center gap-1 text-[11px] sm:text-xs text-amber-300">
               <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-              <span>Low Stock</span>
+              <span>{t.lowStock}</span>
             </div>
             <p className="font-mono text-base sm:text-xl font-bold text-amber-300 mt-1">
               {lowStockProducts.length}
@@ -658,7 +675,7 @@ export default function ProductsClient({
         <Card className="bg-[#171B2B] border-[#2C334D] rounded-2xl">
           <CardContent className="p-3.5 sm:p-4">
             <p className="text-[11px] sm:text-xs text-slate-400">
-              Stock Value (WAC)
+              {t.stockValueWac}
             </p>
             <p className="font-mono text-sm sm:text-xl font-bold text-emerald-300 mt-1 truncate">
               {formatMMK(totalValuation)}
@@ -673,35 +690,41 @@ export default function ProductsClient({
           <div className="inline-flex flex-wrap p-1 rounded-2xl bg-[#111420] border border-[#262C42] self-start">
             {(
               [
-                { id: "ACTIVE", label: `Active (${activeProducts.length})` },
-                { id: "LOW", label: `Low Stock (${lowStockProducts.length})` },
+                {
+                  id: "ACTIVE",
+                  label: `${t.activeTab} (${activeProducts.length})`,
+                },
+                {
+                  id: "LOW",
+                  label: `${t.lowStockTab} (${lowStockProducts.length})`,
+                },
                 ...(expiringProducts.length > 0
                   ? [
                       {
                         id: "EXPIRING" as const,
-                        label: `Expiring (${expiringProducts.length})`,
+                        label: `${t.expiringTab} (${expiringProducts.length})`,
                       },
                     ]
                   : []),
                 {
                   id: "ARCHIVED",
-                  label: `Archived (${
+                  label: `${t.archivedTab} (${
                     products.filter((p) => p.isArchived).length
                   })`,
                 },
               ] as const
-            ).map((t) => (
+            ).map((tab) => (
               <button
-                key={t.id}
+                key={tab.id}
                 type="button"
-                onClick={() => setStockFilter(t.id)}
+                onClick={() => setStockFilter(tab.id)}
                 className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
-                  stockFilter === t.id
+                  stockFilter === tab.id
                     ? "bg-[#1D2338] text-white border border-[#343E60]"
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
-                {t.label}
+                {tab.label}
               </button>
             ))}
           </div>
@@ -711,7 +734,7 @@ export default function ProductsClient({
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search name, category, or barcode..."
+              placeholder={t.productSearchPlaceholder}
               className="pl-9 rounded-xl bg-[#171B2B] border-[#2C334D] text-slate-100"
             />
           </div>
@@ -728,7 +751,7 @@ export default function ProductsClient({
                   : "bg-[#171B2B] text-slate-400 border-[#2C334D]"
               }`}
             >
-              All Categories
+              {t.allCategories}
             </button>
             {categoryList.map((cat) => (
               <button
@@ -754,9 +777,7 @@ export default function ProductsClient({
           <Card className="md:col-span-2 bg-[#171B2B] border-[#2C334D] rounded-3xl">
             <CardContent className="p-8 text-center space-y-2">
               <Package className="w-8 h-8 text-rose-400 mx-auto" />
-              <p className="text-sm text-slate-400">
-                No products match your current filter.
-              </p>
+              <p className="text-sm text-slate-400">{t.noMatchingFilter}</p>
             </CardContent>
           </Card>
         ) : (
@@ -810,7 +831,9 @@ export default function ProductsClient({
                             variant="outline"
                             className="text-[10px] bg-amber-500/15 text-amber-300 border-amber-500/40"
                           >
-                            Low Stock (Min {p.minStock})
+                            {isMy
+                              ? `လက်ကျန်နည်း (Min ${p.minStock})`
+                              : `Low Stock (Min ${p.minStock})`}
                           </Badge>
                         )}
                         {p.expiryDate && (
@@ -857,7 +880,7 @@ export default function ProductsClient({
                   <div className="grid grid-cols-3 gap-2 pt-2.5 border-t border-[#252B42] text-xs">
                     <div>
                       <p className="text-[10px] text-slate-400">
-                        Avg Cost (WAC)
+                        {t.avgCostWac}
                       </p>
                       <p className="font-mono font-semibold text-slate-200 mt-0.5">
                         {formatMMK(p.defaultCostPrice)}
@@ -865,7 +888,7 @@ export default function ProductsClient({
                     </div>
                     <div>
                       <p className="text-[10px] text-slate-400">
-                        Retail / Wholesale
+                        {t.retailWholesale}
                       </p>
                       <p className="font-mono font-semibold text-white mt-0.5">
                         {formatMMK(p.defaultSellPrice)}
@@ -877,7 +900,9 @@ export default function ProductsClient({
                       )}
                     </div>
                     <div>
-                      <p className="text-[10px] text-slate-400">Unit Margin</p>
+                      <p className="text-[10px] text-slate-400">
+                        {t.unitMargin}
+                      </p>
                       <p
                         className={`font-mono font-semibold mt-0.5 ${
                           unitProfit >= 0 ? "text-emerald-400" : "text-rose-400"
@@ -897,10 +922,12 @@ export default function ProductsClient({
                         className="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/35 text-xs font-semibold inline-flex items-center gap-1 transition-colors"
                       >
                         <ArrowDownToLine className="w-3.5 h-3.5" />
-                        <span>+ Stock In</span>
+                        <span>+ {t.stockIn}</span>
                       </button>
                     ) : (
-                      <span className="text-xs text-slate-500">Archived</span>
+                      <span className="text-xs text-slate-500">
+                        {t.archived}
+                      </span>
                     )}
 
                     <div className="flex items-center gap-1">
@@ -908,7 +935,7 @@ export default function ProductsClient({
                         type="button"
                         onClick={() => openEditProduct(p)}
                         className="p-2 rounded-xl text-slate-300 hover:text-white hover:bg-[#232940]"
-                        title="Edit Product"
+                        title="Edit"
                       >
                         <Pencil className="w-3.5 h-3.5" />
                       </button>
@@ -922,9 +949,13 @@ export default function ProductsClient({
                             if (res?.error) toast.error(res.error);
                             else
                               toast.success(
-                                p.isArchived
-                                  ? "Product restored"
-                                  : "Product archived",
+                                isMy
+                                  ? p.isArchived
+                                    ? "ပြန်လည်ဖွင့်လှစ်ပြီးပါပြီ"
+                                    : "ပိတ်သိမ်းပြီးပါပြီ"
+                                  : p.isArchived
+                                    ? "Product restored"
+                                    : "Product archived",
                               );
                           })
                         }
@@ -942,15 +973,21 @@ export default function ProductsClient({
                         type="button"
                         disabled={isPending}
                         onClick={() => {
-                          if (!confirm(`Delete "${p.name}"?`)) return;
+                          const msg = isMy
+                            ? `"${p.name}" ကို ဖျက်ရန် သေချာပါသလား?`
+                            : `Delete "${p.name}"?`;
+                          if (!confirm(msg)) return;
                           startTransition(async () => {
                             const res = await deleteProductAction(p.id);
                             if (res?.error) toast.error(res.error);
-                            else toast.success("Product deleted");
+                            else
+                              toast.success(
+                                isMy ? "ဖျက်ပြီးပါပြီ" : "Product deleted",
+                              );
                           });
                         }}
                         className="p-2 rounded-xl text-slate-400 hover:text-rose-400 hover:bg-rose-500/15"
-                        title="Delete Product"
+                        title="Delete"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -965,13 +1002,11 @@ export default function ProductsClient({
 
       {/* Recent Stock Movements History */}
       <div className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-5 space-y-3.5">
-        <h2 className="font-bold text-base text-white">
-          Recent Stock Movements
-        </h2>
+        <h2 className="font-bold text-base text-white">{t.recentMovements}</h2>
 
         {movements.length === 0 ? (
           <p className="text-xs text-slate-400 py-4 text-center">
-            No stock movements recorded yet.
+            {t.noMovements}
           </p>
         ) : (
           <div className="space-y-2">
@@ -1023,19 +1058,26 @@ export default function ProductsClient({
                       type="button"
                       disabled={isPending}
                       onClick={() => {
-                        if (!confirm("Void this stock movement record?"))
-                          return;
+                        const msg = isMy
+                          ? "ဤ Stock မှတ်တမ်းကို ပယ်ဖျက်ရန် သေချာပါသလား?"
+                          : "Void this stock movement record?";
+                        if (!confirm(msg)) return;
                         startTransition(async () => {
                           const res =
                             mv.kind === "STOCK_IN"
                               ? await deleteStockInAction(mv.id)
                               : await deleteStockAdjustmentAction(mv.id);
                           if (res?.error) toast.error(res.error);
-                          else toast.success("Stock movement voided");
+                          else
+                            toast.success(
+                              isMy
+                                ? "မှတ်တမ်း ပယ်ဖျက်ပြီးပါပြီ"
+                                : "Stock movement voided",
+                            );
                         });
                       }}
                       className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/15"
-                      title="Void Record"
+                      title="Void"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -1051,13 +1093,25 @@ export default function ProductsClient({
       <BottomDrawer
         open={productDrawerOpen}
         onClose={() => setProductDrawerOpen(false)}
-        title={editingProduct ? "Edit Product" : "Add New Product"}
-        subtitle="Set category, barcode, unit, retail/wholesale price & expiry date"
+        title={
+          editingProduct
+            ? isMy
+              ? "ကုန်ပစ္စည်း ပြင်ဆင်ရန်"
+              : "Edit Product"
+            : isMy
+              ? "ကုန်ပစ္စည်းအသစ် ထည့်ရန်"
+              : "Add New Product"
+        }
+        subtitle={
+          isMy
+            ? "အမျိုးအစား၊ Barcode၊ လက်လီ/လက်ကားဈေးနှင့် သက်တမ်းကုန်ရက် သတ်မှတ်ပါ"
+            : "Set category, barcode, unit, retail/wholesale price & expiry date"
+        }
       >
         <form onSubmit={handleSaveProduct} className="space-y-4">
           <div>
             <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-              Product Name
+              {isMy ? "ပစ္စည်းအမည်" : "Product Name"}
             </label>
             <Input
               required
@@ -1068,12 +1122,11 @@ export default function ProductsClient({
             />
           </div>
 
-          {/* Category (with Inline Shop-Specific Category Creator) & Unit */}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <label className="text-xs font-semibold text-slate-300">
-                  Category
+                  {isMy ? "အမျိုးအစား" : "Category"}
                 </label>
                 <button
                   type="button"
@@ -1081,7 +1134,15 @@ export default function ProductsClient({
                   className="text-[11px] font-semibold text-rose-300 hover:text-rose-200 inline-flex items-center gap-1"
                 >
                   <FolderPlus className="w-3 h-3" />
-                  <span>{newCatOpen ? "Close" : "+ New"}</span>
+                  <span>
+                    {newCatOpen
+                      ? isMy
+                        ? "ပိတ်မည်"
+                        : "Close"
+                      : isMy
+                        ? "+ အသစ်"
+                        : "+ New"}
+                  </span>
                 </button>
               </div>
               <select
@@ -1089,7 +1150,9 @@ export default function ProductsClient({
                 onChange={(e) => setPCategoryId(e.target.value)}
                 className="w-full h-10 px-3 rounded-2xl bg-[#0E111B] border border-[#2B324B] text-sm text-slate-100"
               >
-                <option value="">Uncategorized</option>
+                <option value="">
+                  {isMy ? "အမျိုးအစား မရွေးပါ" : "Uncategorized"}
+                </option>
                 {categoryList.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
@@ -1100,9 +1163,13 @@ export default function ProductsClient({
 
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Unit (ရေတွက်ပုံ)
+                {isMy ? "ရေတွက်ပုံ (Unit)" : "Unit"}
               </label>
-              <UnitDropdownInput value={pUnit} onChange={setPUnit} />
+              <UnitDropdownInput
+                value={pUnit}
+                onChange={setPUnit}
+                isMy={isMy}
+              />
             </div>
           </div>
 
@@ -1111,7 +1178,11 @@ export default function ProductsClient({
               <Input
                 value={newCatName}
                 onChange={(e) => setNewCatName(e.target.value)}
-                placeholder="ဆိုင်အတွက် Category အမည်အသစ်..."
+                placeholder={
+                  isMy
+                    ? "ဆိုင်အတွက် Category အမည်အသစ်..."
+                    : "New shop category name..."
+                }
                 className="h-9 rounded-xl bg-[#171B2B] border-[#2B324B] text-xs text-slate-100"
               />
               <button
@@ -1120,16 +1191,15 @@ export default function ProductsClient({
                 onClick={handleQuickCreateCategory}
                 className="px-3.5 h-9 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white text-xs font-semibold shrink-0"
               >
-                {creatingCat ? "..." : "Add"}
+                {creatingCat ? "..." : isMy ? "ထည့်မည်" : "Add"}
               </button>
             </div>
           )}
 
-          {/* Cost Price & Retail Sell Price */}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Cost Price (ဝယ်ဈေး MMK)
+                {isMy ? "ဝယ်ဈေး (MMK)" : "Cost Price (MMK)"}
               </label>
               <Input
                 type="number"
@@ -1144,7 +1214,7 @@ export default function ProductsClient({
 
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Retail Price (လက်လီဈေး)
+                {isMy ? "လက်လီရောင်းဈေး (MMK)" : "Retail Price (MMK)"}
               </label>
               <Input
                 type="number"
@@ -1158,18 +1228,17 @@ export default function ProductsClient({
             </div>
           </div>
 
-          {/* Wholesale Price & Barcode */}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Wholesale (လက်ကားဈေး)
+                {isMy ? "လက်ကားဈေး (MMK)" : "Wholesale Price"}
               </label>
               <Input
                 type="number"
                 min={0}
                 value={pWholesale}
                 onChange={(e) => setPWholesale(e.target.value)}
-                placeholder="Optional"
+                placeholder={isMy ? "ထည့်လိုကထည့်ပါ" : "Optional"}
                 className="rounded-2xl bg-[#0E111B] border-[#2B324B] font-mono text-slate-100"
               />
             </div>
@@ -1182,17 +1251,16 @@ export default function ProductsClient({
                 type="text"
                 value={pBarcode}
                 onChange={(e) => setPBarcode(e.target.value)}
-                placeholder="Scan or type code"
+                placeholder={isMy ? "Barcode ရိုက်ထည့်ပါ" : "Scan or type code"}
                 className="rounded-2xl bg-[#0E111B] border-[#2B324B] font-mono text-slate-100"
               />
             </div>
           </div>
 
-          {/* Expiry Date & Low Stock Alert Min */}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Expiry Date (သက်တမ်းကုန်)
+                {isMy ? "သက်တမ်းကုန်ရက်" : "Expiry Date"}
               </label>
               <input
                 type="date"
@@ -1204,7 +1272,7 @@ export default function ProductsClient({
 
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Low Stock Alert Min
+                {isMy ? "လက်ကျန်နည်း သတိပေးအမှတ်" : "Low Stock Alert Min"}
               </label>
               <Input
                 type="number"
@@ -1217,12 +1285,11 @@ export default function ProductsClient({
             </div>
           </div>
 
-          {/* Opening Stock (New Product only) */}
           {!editingProduct && (
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  Opening Stock (လက်ကျန်အဖွင့်)
+                  {isMy ? "လက်ကျန်အဖွင့်" : "Opening Stock"}
                 </label>
                 <Input
                   type="number"
@@ -1236,7 +1303,7 @@ export default function ProductsClient({
               {Number(pOpeningStock) > 0 && (
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                    Opening Stock Date
+                    {isMy ? "လက်ကျန်အဖွင့် ရက်စွဲ" : "Opening Stock Date"}
                   </label>
                   <DatePicker value={pOpeningDate} onChange={setPOpeningDate} />
                 </div>
@@ -1247,12 +1314,22 @@ export default function ProductsClient({
           <SubmitButton
             loading={isPending}
             loadingText={
-              editingProduct
-                ? "ပြင်ဆင်သိမ်းဆည်းနေပါသည်..."
-                : "ပစ္စည်းအသစ် သိမ်းနေပါသည်..."
+              isMy
+                ? editingProduct
+                  ? "ပြင်ဆင်သိမ်းဆည်းနေပါသည်..."
+                  : "ပစ္စည်းအသစ် သိမ်းနေပါသည်..."
+                : editingProduct
+                  ? "Saving changes..."
+                  : "Creating product..."
             }
           >
-            {editingProduct ? "Save Changes" : "Create Product"}
+            {editingProduct
+              ? isMy
+                ? "ပြင်ဆင်မှု သိမ်းမည်"
+                : "Save Changes"
+              : isMy
+                ? "ပစ္စည်းအသစ် သိမ်းမည်"
+                : "Create Product"}
           </SubmitButton>
         </form>
       </BottomDrawer>
@@ -1261,20 +1338,25 @@ export default function ProductsClient({
       <BottomDrawer
         open={stockInOpen}
         onClose={() => setStockInOpen(false)}
-        title="Record Stock-In (အဝယ်သွင်း)"
-        subtitle="Automatically calculates Weighted Average Cost (WAC) on purchase"
+        title={isMy ? "အဝယ်သွင်းရန် (Stock-In)" : "Record Stock-In"}
+        subtitle={
+          isMy
+            ? "ပစ္စည်းအဝယ်သွင်းပြီး ပျမ်းမျှအရင်းဈေး (WAC) အလိုအလျောက် တွက်ချက်ပေးပါမည်"
+            : "Automatically calculates Weighted Average Cost (WAC) on purchase"
+        }
       >
         {suppliers.length === 0 || activeProducts.length === 0 ? (
           <p className="text-sm text-slate-400 py-4">
-            Please add at least one Supplier and one Product before recording
-            Stock-In.
+            {isMy
+              ? "အဝယ်မသွင်းမီ Supplier နှင့် Product အနည်းဆုံး ၁ ခုစီ အရင်ထည့်ပါ။"
+              : "Please add at least one Supplier and one Product before recording Stock-In."}
           </p>
         ) : (
           <form onSubmit={handleSaveStockIn} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  Purchase Date
+                  {isMy ? "အဝယ်ရက်စွဲ" : "Purchase Date"}
                 </label>
                 <DatePicker value={siDate} onChange={setSiDate} />
               </div>
@@ -1287,14 +1369,16 @@ export default function ProductsClient({
                   options={supplierOptions}
                   value={siSupplierId}
                   onChange={setSiSupplierId}
-                  placeholder="Choose supplier..."
+                  placeholder={
+                    isMy ? "Supplier ရွေးပါ..." : "Choose supplier..."
+                  }
                 />
               </div>
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Product
+                {isMy ? "ကုန်ပစ္စည်း" : "Product"}
               </label>
               <EntityCombobox
                 options={productOptions}
@@ -1304,14 +1388,15 @@ export default function ProductsClient({
                   const found = activeProducts.find((p) => p.id === id);
                   if (found) setSiUnitCost(String(found.defaultCostPrice));
                 }}
-                placeholder="Choose product..."
+                placeholder={isMy ? "ပစ္စည်းရွေးပါ..." : "Choose product..."}
               />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  Quantity ({selectedStockInProduct?.unit || "pcs"})
+                  {isMy ? "အရေအတွက်" : "Quantity"} (
+                  {selectedStockInProduct?.unit || "pcs"})
                 </label>
                 <Input
                   type="number"
@@ -1325,7 +1410,7 @@ export default function ProductsClient({
 
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  New Unit Cost (MMK)
+                  {isMy ? "ဝယ်ဈေးတစ်ခုချင်း (MMK)" : "New Unit Cost (MMK)"}
                 </label>
                 <Input
                   type="number"
@@ -1342,15 +1427,26 @@ export default function ProductsClient({
               <div className="p-3.5 rounded-2xl bg-[#0E111B] border border-[#2B324B] space-y-3 text-xs">
                 <div className="flex items-center gap-1.5 text-slate-300 font-semibold">
                   <Calculator className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Unit Cost Update Rule (အရင်းဈေး တွက်ချက်ပုံ)</span>
+                  <span>
+                    {isMy ? "အရင်းဈေး တွက်ချက်ပုံ" : "Unit Cost Update Rule"}
+                  </span>
                 </div>
 
                 <div className="grid grid-cols-3 gap-1.5">
                   {(
                     [
-                      { id: "WAC", label: "Weighted Avg (WAC)" },
-                      { id: "LATEST", label: "Latest Price" },
-                      { id: "KEEP", label: "Keep Old" },
+                      {
+                        id: "WAC",
+                        label: isMy ? "ပျမ်းမျှ (WAC)" : "Weighted Avg",
+                      },
+                      {
+                        id: "LATEST",
+                        label: isMy ? "နောက်ဆုံးဈေး" : "Latest Price",
+                      },
+                      {
+                        id: "KEEP",
+                        label: isMy ? "ဈေးဟောင်းထား" : "Keep Old",
+                      },
                     ] as const
                   ).map((mode) => (
                     <button
@@ -1371,7 +1467,7 @@ export default function ProductsClient({
                 <div className="pt-2 border-t border-[#1D2234] space-y-1 text-[11px]">
                   <div className="flex justify-between text-slate-400">
                     <span>
-                      Current Stock: {oldStockForWac}{" "}
+                      {isMy ? "လက်ကျန်" : "Stock"}: {oldStockForWac}{" "}
                       {selectedStockInProduct.unit} @ {formatMMK(oldCostForWac)}
                     </span>
                     <span className="font-mono text-slate-300">
@@ -1381,14 +1477,14 @@ export default function ProductsClient({
 
                   <div className="flex justify-between font-bold text-xs pt-0.5">
                     <span className="text-slate-200">
-                      Resulting Product Cost:
+                      {isMy ? "အရင်းဈေးအသစ်:" : "Resulting Cost:"}
                     </span>
                     <span className="font-mono text-emerald-300">
                       {siCostMode === "WAC"
                         ? `${formatMMK(computedWacCost)} (WAC)`
                         : siCostMode === "LATEST"
                           ? `${formatMMK(parsedSiCost)} (Latest)`
-                          : `${formatMMK(oldCostForWac)} (Unchanged)`}
+                          : `${formatMMK(oldCostForWac)}`}
                     </span>
                   </div>
                 </div>
@@ -1397,12 +1493,14 @@ export default function ProductsClient({
 
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Note (Optional)
+                {isMy ? "မှတ်ချက် (ထည့်လိုကထည့်ပါ)" : "Note (Optional)"}
               </label>
               <Input
                 value={siNote}
                 onChange={(e) => setSiNote(e.target.value)}
-                placeholder="Supplier invoice / batch note..."
+                placeholder={
+                  isMy ? "ဘောင်ချာနံပါတ် / မှတ်ချက်..." : "Invoice / batch note..."
+                }
                 className="rounded-2xl bg-[#0E111B] border-[#2B324B] text-slate-100"
               />
             </div>
@@ -1410,9 +1508,11 @@ export default function ProductsClient({
             <SubmitButton
               variant="emerald"
               loading={isPending}
-              loadingText="အဝယ်စာရင်း သွင်းနေပါသည်..."
+              loadingText={
+                isMy ? "အဝယ်စာရင်း သွင်းနေပါသည်..." : "Saving Stock-In..."
+              }
             >
-              Save Stock-In
+              {isMy ? "အဝယ်စာရင်း သိမ်းမည်" : "Save Stock-In"}
             </SubmitButton>
           </form>
         )}
@@ -1422,38 +1522,44 @@ export default function ProductsClient({
       <BottomDrawer
         open={adjOpen}
         onClose={() => setAdjOpen(false)}
-        title="Stock Adjustment"
-        subtitle="Record damaged, expired, internal shop use, or count correction"
+        title={isMy ? "Stock စာရင်းညှိရန်" : "Stock Adjustment"}
+        subtitle={
+          isMy
+            ? "ပျက်စီး၊ ရက်လွန်၊ ဆိုင်သုံး နှင့် စာရင်းကိုက်ညှိခြင်းများ မှတ်တမ်းတင်ပါ"
+            : "Record damaged, expired, internal shop use, or count correction"
+        }
       >
         {activeProducts.length === 0 ? (
           <p className="text-sm text-slate-400 py-4">
-            Add a product first before recording adjustments.
+            {isMy
+              ? "စာရင်းမညှိမီ ကုန်ပစ္စည်း အရင်ထည့်ပါ။"
+              : "Add a product first before recording adjustments."}
           </p>
         ) : (
           <form onSubmit={handleSaveAdjustment} className="space-y-4">
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Product
+                {isMy ? "ကုန်ပစ္စည်း" : "Product"}
               </label>
               <EntityCombobox
                 options={productOptions}
                 value={adjProductId}
                 onChange={setAdjProductId}
-                placeholder="Choose product..."
+                placeholder={isMy ? "ပစ္စည်းရွေးပါ..." : "Choose product..."}
               />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  Date
+                  {isMy ? "ရက်စွဲ" : "Date"}
                 </label>
                 <DatePicker value={adjDate} onChange={setAdjDate} />
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  Reason
+                  {isMy ? "အကြောင်းအရင်း" : "Reason"}
                 </label>
                 <select
                   value={adjReason}
@@ -1468,11 +1574,17 @@ export default function ProductsClient({
                   }
                   className="w-full h-10 px-3 rounded-2xl bg-[#0E111B] border border-[#2B324B] text-sm text-slate-100"
                 >
-                  <option value="DAMAGED">Damaged (ပျက်စီး)</option>
-                  <option value="EXPIRED">Expired (ရက်လွန်)</option>
-                  <option value="INTERNAL_USE">Internal Use (ဆိုင်သုံး)</option>
+                  <option value="DAMAGED">
+                    {isMy ? "ပျက်စီး (Damaged)" : "Damaged"}
+                  </option>
+                  <option value="EXPIRED">
+                    {isMy ? "ရက်လွန် (Expired)" : "Expired"}
+                  </option>
+                  <option value="INTERNAL_USE">
+                    {isMy ? "ဆိုင်သုံး (Internal Use)" : "Internal Use"}
+                  </option>
                   <option value="CORRECTION">
-                    Count Correction (စာရင်းညှိ)
+                    {isMy ? "စာရင်းညှိ (Correction)" : "Count Correction"}
                   </option>
                 </select>
               </div>
@@ -1489,7 +1601,7 @@ export default function ProductsClient({
                       : "bg-[#0E111B] text-slate-400 border-[#2B324B]"
                   }`}
                 >
-                  - Deduct Stock (လျှော့မည်)
+                  {isMy ? "- လျှော့မည်" : "- Deduct Stock"}
                 </button>
                 <button
                   type="button"
@@ -1500,7 +1612,7 @@ export default function ProductsClient({
                       : "bg-[#0E111B] text-slate-400 border-[#2B324B]"
                   }`}
                 >
-                  + Add Stock (တိုးမည်)
+                  {isMy ? "+ တိုးမည်" : "+ Add Stock"}
                 </button>
               </div>
             )}
@@ -1508,7 +1620,7 @@ export default function ProductsClient({
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  Quantity
+                  {isMy ? "အရေအတွက်" : "Quantity"}
                 </label>
                 <Input
                   type="number"
@@ -1522,12 +1634,12 @@ export default function ProductsClient({
 
               <div>
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  Note (Optional)
+                  {isMy ? "မှတ်ချက်" : "Note (Optional)"}
                 </label>
                 <Input
                   value={adjNote}
                   onChange={(e) => setAdjNote(e.target.value)}
-                  placeholder="Remark..."
+                  placeholder={isMy ? "မှတ်ချက်..." : "Remark..."}
                   className="rounded-2xl bg-[#0E111B] border-[#2B324B] text-slate-100"
                 />
               </div>
@@ -1536,9 +1648,11 @@ export default function ProductsClient({
             <SubmitButton
               variant="amber"
               loading={isPending}
-              loadingText="စာရင်းညှိ သိမ်းနေပါသည်..."
+              loadingText={
+                isMy ? "စာရင်းညှိ သိမ်းနေပါသည်..." : "Saving adjustment..."
+              }
             >
-              Save Adjustment
+              {isMy ? "စာရင်းညှိ သိမ်းမည်" : "Save Adjustment"}
             </SubmitButton>
           </form>
         )}
@@ -1548,17 +1662,29 @@ export default function ProductsClient({
       <BottomDrawer
         open={importOpen}
         onClose={() => setImportOpen(false)}
-        title="Bulk Import Products (.xlsx)"
-        subtitle="Excel ဖိုင်ဖြင့် ကုန်ပစ္စည်းနှင့် လက်ကျန်အဖွင့်များကို တစ်ခါတည်း ထည့်သွင်းပါ"
+        title={
+          isMy
+            ? "Excel ဖြင့် ပစ္စည်းအစုလိုက် သွင်းရန် (.xlsx)"
+            : "Bulk Import Products (.xlsx)"
+        }
+        subtitle={
+          isMy
+            ? "Excel ဖိုင်ဖြင့် ကုန်ပစ္စည်းနှင့် လက်ကျန်အဖွင့်များကို တစ်ခါတည်း ထည့်သွင်းပါ"
+            : "Upload an Excel spreadsheet to create products and opening stock at once"
+        }
       >
         <form onSubmit={handleBulkImportSubmit} className="space-y-4">
           <div className="p-3.5 rounded-2xl bg-[#0E111B] border border-[#2B324B] flex items-center justify-between gap-3">
             <div className="text-xs text-slate-300">
               <p className="font-semibold text-white">
-                ၁။ နမူနာ Excel Template ရယူပါ
+                {isMy
+                  ? "၁။ နမူနာ Excel Template ရယူပါ"
+                  : "1. Download Sample Template"}
               </p>
               <p className="text-slate-400 mt-0.5">
-                Barcode၊ လက်ကားဈေး၊ Expiry Date များပါ တစ်ခါတည်း ဖြည့်နိုင်ပါသည်
+                {isMy
+                  ? "Barcode၊ လက်ကားဈေး၊ Expiry Date များပါ တစ်ခါတည်း ဖြည့်နိုင်ပါသည်"
+                  : "Includes Barcode, Wholesale Price, and Expiry Date columns"}
               </p>
             </div>
             <button
@@ -1568,20 +1694,22 @@ export default function ProductsClient({
               className="px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>{downloadingTpl ? "Downloading..." : "Template"}</span>
+              <span>{downloadingTpl ? "..." : "Template"}</span>
             </button>
           </div>
 
           <div>
             <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-              ၂။ Opening Stock ရက်စွဲ ရွေးပါ
+              {isMy ? "၂။ Opening Stock ရက်စွဲ ရွေးပါ" : "2. Opening Stock Date"}
             </label>
             <DatePicker value={importDate} onChange={setImportDate} />
           </div>
 
           <div>
             <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-              ၃။ ဖြည့်ပြီးသား Excel ဖိုင် (.xlsx) ရွေးပါ
+              {isMy
+                ? "၃။ ဖြည့်ပြီးသား Excel ဖိုင် (.xlsx) ရွေးပါ"
+                : "3. Select Filled Excel File (.xlsx)"}
             </label>
             <input
               type="file"
@@ -1595,10 +1723,16 @@ export default function ProductsClient({
           <SubmitButton
             loading={isPending}
             disabled={!importFile}
-            loadingText="Excel စာရင်းများ သွင်းနေပါသည်..."
+            loadingText={
+              isMy
+                ? "Excel စာရင်းများ သွင်းနေပါသည်..."
+                : "Importing products..."
+            }
           >
             <Upload className="w-4 h-4" />
-            <span>Upload &amp; Import Products</span>
+            <span>
+              {isMy ? "Upload တင်ပြီး သွင်းမည်" : "Upload & Import Products"}
+            </span>
           </SubmitButton>
         </form>
       </BottomDrawer>

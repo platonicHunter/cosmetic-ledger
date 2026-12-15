@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { useLanguage } from "@/lib/i18n";
 import DatePicker from "@/components/shared/DatePicker";
 import { formatMMK, type PaymentMethodValue } from "@/lib/constants";
 import { formatDateShort } from "@/lib/date";
@@ -98,6 +99,9 @@ function getPresetRange(
 
 export default function ReportsClient({ report }: { report: PnLReportData }) {
   const router = useRouter();
+  const { lang } = useLanguage();
+  const isMy = lang === "my";
+
   const [from, setFrom] = useState(report.fromDate);
   const [to, setTo] = useState(report.toDate);
   const [isPending, startTransition] = useTransition();
@@ -117,22 +121,24 @@ export default function ReportsClient({ report }: { report: PnLReportData }) {
       {/* Header */}
       <div className="animate-fade-up">
         <h1 className="text-2xl font-bold tracking-tight text-white">
-          Profit &amp; Loss Report
+          {isMy ? "အရှုံး / အမြတ် အစီရင်ခံစာ" : "Profit & Loss Report"}
         </h1>
         <p className="text-sm text-slate-400 mt-0.5">
-          Date-range income statement, expenses, and product performance
+          {isMy
+            ? "ရက်စွဲအလိုက် ဝင်ငွေ၊ အသုံးစရိတ်နှင့် ရောင်းအားအကောင်းဆုံး ကုန်ပစ္စည်းစာရင်း"
+            : "Date-range income statement, expenses, and product performance"}
         </p>
       </div>
 
-      {/* Mobile-First Compact Preset & Date Range Bar */}
+      {/* Preset & Date Range Bar */}
       <div className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-4 space-y-3 animate-fade-up delay-75">
         <div className="grid grid-cols-4 gap-1.5">
           {(
             [
-              { id: "TODAY", label: "Today" },
-              { id: "7D", label: "7 Days" },
-              { id: "THIS_MONTH", label: "This Month" },
-              { id: "LAST_MONTH", label: "Last Month" },
+              { id: "TODAY", label: isMy ? "ယနေ့" : "Today" },
+              { id: "7D", label: isMy ? "၇ ရက်" : "7 Days" },
+              { id: "THIS_MONTH", label: isMy ? "ယခုလ" : "This Month" },
+              { id: "LAST_MONTH", label: isMy ? "ပြီးခဲ့သည့်လ" : "Last Month" },
             ] as const
           ).map((p) => {
             const range = getPresetRange(p.id, report.todayISO);
@@ -159,14 +165,14 @@ export default function ReportsClient({ report }: { report: PnLReportData }) {
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 items-end">
           <div className="col-span-1 sm:col-span-2">
             <label className="block text-[11px] font-semibold text-slate-400 mb-1">
-              From Date
+              {isMy ? "စတင်ရက်စွဲ" : "From Date"}
             </label>
             <DatePicker value={from} onChange={setFrom} />
           </div>
 
           <div className="col-span-1 sm:col-span-2">
             <label className="block text-[11px] font-semibold text-slate-400 mb-1">
-              To Date
+              {isMy ? "ကုန်ဆုံးရက်စွဲ" : "To Date"}
             </label>
             <DatePicker value={to} onChange={setTo} />
           </div>
@@ -182,7 +188,7 @@ export default function ReportsClient({ report }: { report: PnLReportData }) {
             ) : (
               <BarChart3 className="w-4 h-4" />
             )}
-            <span>View Report</span>
+            <span>{isMy ? "စာရင်းကြည့်မည်" : "View Report"}</span>
           </button>
         </div>
       </div>
@@ -197,8 +203,9 @@ export default function ReportsClient({ report }: { report: PnLReportData }) {
       >
         <div className="space-y-1">
           <p className="text-xs text-slate-300">
-            Net Profit ({formatDateShort(report.fromDate)} –{" "}
-            {formatDateShort(report.toDate)})
+            {isMy ? "အသားတင် အမြတ်ငွေ" : "Net Profit"} (
+            {formatDateShort(report.fromDate)} – {formatDateShort(report.toDate)}
+            )
           </p>
           <p
             className={`font-mono text-2xl sm:text-3xl font-bold ${
@@ -208,7 +215,9 @@ export default function ReportsClient({ report }: { report: PnLReportData }) {
             {formatSignedMMK(report.netProfit)}
           </p>
           <p className="text-xs text-slate-400">
-            {report.orderCount} sales orders • Gross Margin:{" "}
+            {isMy
+              ? `အရောင်းဘောင်ချာ ${report.orderCount} စောင် • အမြတ်ရာခိုင်နှုန်း: `
+              : `${report.orderCount} sales orders • Gross Margin: `}
             <span className="font-mono font-semibold text-slate-200">
               {report.grossMarginPct}%
             </span>
@@ -233,12 +242,14 @@ export default function ReportsClient({ report }: { report: PnLReportData }) {
       {/* Detailed P&L Statement Card */}
       <div className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-5 space-y-3 animate-fade-up delay-225">
         <h2 className="font-bold text-base text-white pb-2 border-b border-[#252B42]">
-          Income Statement (အရှုံး/အမြတ် ရှင်းတမ်း)
+          {isMy ? "အရှုံး / အမြတ် ရှင်းတမ်း" : "Income Statement"}
         </h2>
 
         <div className="space-y-2.5 text-xs sm:text-sm">
           <div className="flex justify-between text-slate-300">
-            <span>Gross Product Sales (ကုန်ပစ္စည်းရောင်းရငွေ)</span>
+            <span>
+              {isMy ? "ကုန်ပစ္စည်း ရောင်းရငွေ စုစုပေါင်း" : "Gross Product Sales"}
+            </span>
             <span className="font-mono font-semibold text-white">
               {formatMMK(report.grossProductSales)}
             </span>
@@ -246,7 +257,7 @@ export default function ReportsClient({ report }: { report: PnLReportData }) {
 
           {report.totalDiscount > 0 && (
             <div className="flex justify-between text-rose-300">
-              <span>Less: Discounts (လျှော့ဈေး)</span>
+              <span>{isMy ? "နုတ်: လျှော့ဈေး" : "Less: Discounts"}</span>
               <span className="font-mono">
                 {formatDeductionMMK(report.totalDiscount)}
               </span>
@@ -254,35 +265,45 @@ export default function ReportsClient({ report }: { report: PnLReportData }) {
           )}
 
           <div className="flex justify-between text-slate-200 font-semibold pt-1 border-t border-[#22283E]">
-            <span>Net Product Revenue</span>
+            <span>
+              {isMy ? "အသားတင် ပစ္စည်းရောင်းရငွေ" : "Net Product Revenue"}
+            </span>
             <span className="font-mono">
               {formatMMK(report.netProductRevenue)}
             </span>
           </div>
 
           <div className="flex justify-between text-rose-300">
-            <span>Less: Cost of Goods Sold (ရောင်းကုန်အရင်း)</span>
+            <span>
+              {isMy ? "နုတ်: ရောင်းကုန်အရင်းတန်ဖိုး" : "Less: Cost of Goods Sold"}
+            </span>
             <span className="font-mono">
               {formatDeductionMMK(report.totalCogs)}
             </span>
           </div>
 
           <div className="flex justify-between font-bold text-emerald-300 py-2 px-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25">
-            <span>Gross Profit (အကြမ်းဖျင်းအမြတ်)</span>
+            <span>{isMy ? "အကြမ်းဖျင်း အမြတ်ငွေ" : "Gross Profit"}</span>
             <span className="font-mono">
               {formatSignedMMK(report.grossProfit)}
             </span>
           </div>
 
           <div className="flex justify-between text-rose-300">
-            <span>Less: Shop Expenses (ဆိုင်အသုံးစရိတ်)</span>
+            <span>
+              {isMy ? "နုတ်: ဆိုင်အသုံးစရိတ်များ" : "Less: Shop Expenses"}
+            </span>
             <span className="font-mono">
               {formatDeductionMMK(report.totalExpenses)}
             </span>
           </div>
 
           <div className="flex justify-between text-rose-300">
-            <span>Less: Damaged / Expired Loss (ပျက်စီး/ရက်လွန်)</span>
+            <span>
+              {isMy
+                ? "နုတ်: ပျက်စီး / ရက်လွန် ဆုံးရှုံးမှု"
+                : "Less: Damaged / Expired Loss"}
+            </span>
             <span className="font-mono">
               {formatDeductionMMK(report.totalWriteOffLoss)}
             </span>
@@ -295,7 +316,7 @@ export default function ReportsClient({ report }: { report: PnLReportData }) {
                 : "bg-rose-500/15 text-rose-300 border-rose-500/40"
             }`}
           >
-            <span>NET PROFIT (အသားတင်အမြတ်)</span>
+            <span>{isMy ? "အသားတင် အမြတ်ငွေ" : "NET PROFIT"}</span>
             <span className="font-mono">
               {formatSignedMMK(report.netProfit)}
             </span>
@@ -304,7 +325,11 @@ export default function ReportsClient({ report }: { report: PnLReportData }) {
           {/* Billing & Cash Reconciliation */}
           <div className="pt-3 border-t border-[#252B42] space-y-2.5">
             <div className="flex justify-between text-xs text-slate-300 px-1">
-              <span>Total Billed (Product + Delivery)</span>
+              <span>
+                {isMy
+                  ? "ဘောင်ချာ စုစုပေါင်း (ပစ္စည်း + ပို့ခ)"
+                  : "Total Billed (Product + Delivery)"}
+              </span>
               <span className="font-mono font-bold text-white">
                 {formatMMK(report.totalBilled)}
               </span>
@@ -312,19 +337,25 @@ export default function ReportsClient({ report }: { report: PnLReportData }) {
 
             <div className="grid grid-cols-3 gap-2 text-center">
               <div className="p-2.5 rounded-xl bg-[#0F121D] border border-[#242A40]">
-                <p className="text-[10px] text-slate-400">Paid on Orders</p>
+                <p className="text-[10px] text-slate-400">
+                  {isMy ? "လက်ငင်းရငွေ" : "Paid on Orders"}
+                </p>
                 <p className="font-mono text-xs sm:text-sm font-bold text-emerald-300 mt-0.5">
                   {formatMMK(report.totalCollectedOnOrders)}
                 </p>
               </div>
               <div className="p-2.5 rounded-xl bg-[#0F121D] border border-[#242A40]">
-                <p className="text-[10px] text-slate-400">Unpaid Credit</p>
+                <p className="text-[10px] text-slate-400">
+                  {isMy ? "အကြွေးကျန်ငွေ" : "Unpaid Credit"}
+                </p>
                 <p className="font-mono text-xs sm:text-sm font-bold text-amber-300 mt-0.5">
                   {formatMMK(report.totalUnpaidDue)}
                 </p>
               </div>
               <div className="p-2.5 rounded-xl bg-[#0F121D] border border-[#242A40]">
-                <p className="text-[10px] text-slate-400">Delivery Fees</p>
+                <p className="text-[10px] text-slate-400">
+                  {isMy ? "ပို့ဆောင်ခ" : "Delivery Fees"}
+                </p>
                 <p className="font-mono text-xs sm:text-sm font-bold text-sky-300 mt-0.5">
                   {formatMMK(report.totalDeliveryFee)}
                 </p>
@@ -340,7 +371,9 @@ export default function ReportsClient({ report }: { report: PnLReportData }) {
         <div className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-5 space-y-3.5">
           <h2 className="font-bold text-base text-white inline-flex items-center gap-2">
             <Wallet className="w-4 h-4 text-rose-400" />
-            <span>Collections in Period</span>
+            <span>
+              {isMy ? "ကာလအတွင်း ငွေကောက်ခံရရှိမှု" : "Collections in Period"}
+            </span>
           </h2>
           <div className="grid grid-cols-2 gap-2.5">
             {report.channels.map((ch) => (
@@ -364,7 +397,9 @@ export default function ReportsClient({ report }: { report: PnLReportData }) {
             <div className="pt-2 border-t border-[#252B42] space-y-2">
               <p className="text-xs font-semibold text-slate-400 inline-flex items-center gap-1.5">
                 <Receipt className="w-3.5 h-3.5 text-rose-400" />
-                <span>Expenses in Period</span>
+                <span>
+                  {isMy ? "ကာလအတွင်း အသုံးစရိတ်များ" : "Expenses in Period"}
+                </span>
               </p>
               {report.expenseItems.slice(0, 5).map((ex) => (
                 <div
@@ -385,12 +420,16 @@ export default function ReportsClient({ report }: { report: PnLReportData }) {
         <div className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-5 space-y-3.5">
           <h2 className="font-bold text-base text-white inline-flex items-center gap-2">
             <Package className="w-4 h-4 text-emerald-400" />
-            <span>Top Selling Products</span>
+            <span>
+              {isMy ? "ရောင်းအားအကောင်းဆုံး ကုန်ပစ္စည်းများ" : "Top Selling Products"}
+            </span>
           </h2>
 
           {report.topProducts.length === 0 ? (
             <p className="text-xs text-slate-400 py-4 text-center">
-              No product sales recorded in this date range.
+              {isMy
+                ? "ဤကာလအတွင်း ကုန်ပစ္စည်း အရောင်းမှတ်တမ်း မရှိပါ။"
+                : "No product sales recorded in this date range."}
             </p>
           ) : (
             <div className="space-y-2">
@@ -407,12 +446,14 @@ export default function ReportsClient({ report }: { report: PnLReportData }) {
                       {tp.name}
                     </p>
                     <p className="text-[11px] font-mono text-slate-400 mt-0.5">
-                      Sold: {tp.qtySold} {tp.unit} • Sales:{" "}
-                      {formatMMK(tp.revenue)}
+                      {isMy ? "ရောင်းရ" : "Sold"}: {tp.qtySold} {tp.unit} •{" "}
+                      {isMy ? "ဝင်ငွေ" : "Sales"}: {formatMMK(tp.revenue)}
                     </p>
                   </div>
                   <div className="text-right shrink-0">
-                    <p className="text-[10px] text-slate-400">Profit</p>
+                    <p className="text-[10px] text-slate-400">
+                      {isMy ? "အမြတ်" : "Profit"}
+                    </p>
                     <p
                       className={`font-mono text-xs font-bold ${
                         tp.profit >= 0 ? "text-emerald-400" : "text-rose-400"

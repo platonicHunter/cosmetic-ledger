@@ -6,6 +6,7 @@ import {
   createExpenseAction,
   deleteExpenseAction,
 } from "@/actions/expense.actions";
+import { useLanguage } from "@/lib/i18n";
 import BottomDrawer from "@/components/shared/BottomDrawer";
 import DatePicker from "@/components/shared/DatePicker";
 import PaymentMethodPicker from "@/components/shared/PaymentMethodPicker";
@@ -28,11 +29,11 @@ export type ExpenseRow = {
 };
 
 const QUICK_TITLES = [
-  "Packaging & Boxes",
-  "Delivery Fee",
-  "Facebook / TikTok Ads",
-  "Shop Utilities",
-  "Staff / Commission",
+  { en: "Packaging & Boxes", my: "ထုပ်ပိုးပစ္စည်းနှင့် ဘူးခွံများ" },
+  { en: "Delivery Fee", my: "ပစ္စည်းပို့ဆောင်ခ" },
+  { en: "Facebook / TikTok Ads", my: "Facebook / TikTok ကြော်ငြာခ" },
+  { en: "Shop Utilities", my: "ဆိုင်မီတာခ / ရေဖိုး / အင်တာနက်" },
+  { en: "Staff / Commission", my: "ဝန်ထမ်းလစာ / ကော်မရှင်" },
 ];
 
 export default function ExpensesClient({
@@ -42,6 +43,9 @@ export default function ExpensesClient({
   expenses: ExpenseRow[];
   todayISO: string;
 }) {
+  const { lang } = useLanguage();
+  const isMy = lang === "my";
+
   const [addOpen, setAddOpen] = useState(false);
   const [date, setDate] = useState(todayISO);
   const [title, setTitle] = useState("");
@@ -75,7 +79,9 @@ export default function ExpensesClient({
         setTitle("");
         setAmount("");
         setNote("");
-        toast.success("Expense recorded");
+        toast.success(
+          isMy ? "အသုံးစရိတ် သိမ်းဆည်းပြီးပါပြီ" : "Expense recorded",
+        );
       }
     });
   }
@@ -85,11 +91,12 @@ export default function ExpensesClient({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-fade-up">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-white">
-            Operating Expenses
+            {isMy ? "ဆိုင်လည်ပတ်မှု အသုံးစရိတ်များ" : "Operating Expenses"}
           </h1>
           <p className="text-sm text-slate-400 mt-0.5">
-            Track packaging, delivery, ads, and overhead costs deducted from net
-            profit
+            {isMy
+              ? "အသားတင်အမြတ်မှ နုတ်ယူမည့် ထုပ်ပိုးခ၊ ပို့ဆောင်ခ၊ ကြော်ငြာခနှင့် အထွေထွေစရိတ်များ မှတ်တမ်းတင်ပါ"
+              : "Track packaging, delivery, ads, and overhead costs deducted from net profit"}
           </p>
         </div>
 
@@ -102,21 +109,25 @@ export default function ExpensesClient({
           className="px-4 py-2.5 text-xs font-semibold bg-linear-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white border border-rose-400/30 rounded-2xl shadow-lg shadow-rose-950/50 inline-flex items-center gap-1.5 self-start sm:self-auto transition-all"
         >
           <Plus className="w-4 h-4" />
-          <span>Add Expense</span>
+          <span>{isMy ? "အသုံးစရိတ် ထည့်မည်" : "Add Expense"}</span>
         </button>
       </div>
 
       {/* Summary Cards */}
       <div className="grid grid-cols-2 gap-3.5 animate-fade-up delay-75">
         <div className="bg-[#171B2B] border border-[#2C334D] rounded-2xl p-4">
-          <p className="text-xs text-slate-400">This Month Expenses</p>
+          <p className="text-xs text-slate-400">
+            {isMy ? "ယခုလ အသုံးစရိတ်" : "This Month Expenses"}
+          </p>
           <p className="font-mono text-lg sm:text-xl font-bold text-rose-300 mt-1">
             {formatMMK(monthTotal)}
           </p>
         </div>
 
         <div className="bg-[#171B2B] border border-[#2C334D] rounded-2xl p-4">
-          <p className="text-xs text-slate-400">Total Recorded Expenses</p>
+          <p className="text-xs text-slate-400">
+            {isMy ? "မှတ်တမ်းတင်ထားသမျှ စုစုပေါင်း" : "Total Recorded Expenses"}
+          </p>
           <p className="font-mono text-lg sm:text-xl font-bold text-white mt-1">
             {formatMMK(allTotal)}
           </p>
@@ -128,7 +139,11 @@ export default function ExpensesClient({
         {expenses.length === 0 ? (
           <div className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-8 text-center space-y-2">
             <Receipt className="w-8 h-8 text-rose-400 mx-auto" />
-            <p className="text-sm text-slate-400">No expenses recorded yet.</p>
+            <p className="text-sm text-slate-400">
+              {isMy
+                ? "အသုံးစရိတ် မှတ်တမ်း မရှိသေးပါ။"
+                : "No expenses recorded yet."}
+            </p>
           </div>
         ) : (
           expenses.map((exp) => {
@@ -166,14 +181,21 @@ export default function ExpensesClient({
                     type="button"
                     disabled={isPending}
                     onClick={() => {
-                      if (!confirm("Delete this expense record?")) return;
+                      const msg = isMy
+                        ? "ဤအသုံးစရိတ် မှတ်တမ်းကို ဖျက်ရန် သေချာပါသလား?"
+                        : "Delete this expense record?";
+                      if (!confirm(msg)) return;
                       startTransition(async () => {
                         const res = await deleteExpenseAction(exp.id);
                         if (res?.error) toast.error(res.error);
-                        else toast.success("Expense deleted");
+                        else
+                          toast.success(
+                            isMy ? "ဖျက်ပြီးပါပြီ" : "Expense deleted",
+                          );
                       });
                     }}
                     className="p-2 rounded-xl text-slate-300 hover:text-rose-400 hover:bg-rose-500/15 transition-colors"
+                    title={isMy ? "ဖျက်မည်" : "Delete"}
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -188,30 +210,35 @@ export default function ExpensesClient({
       <BottomDrawer
         open={addOpen}
         onClose={() => setAddOpen(false)}
-        title="Record Operating Expense"
+        title={isMy ? "အသုံးစရိတ် မှတ်တမ်းတင်ရန်" : "Record Operating Expense"}
       >
         <form onSubmit={handleCreate} className="space-y-4">
           <div className="flex flex-wrap gap-1.5">
-            {QUICK_TITLES.map((preset) => (
-              <button
-                key={preset}
-                type="button"
-                onClick={() => setTitle(preset)}
-                className="px-2.5 py-1 text-[11px] font-medium rounded-lg bg-[#0E111B] hover:bg-[#232940] text-slate-300 border border-[#2B324B]"
-              >
-                {preset}
-              </button>
-            ))}
+            {QUICK_TITLES.map((preset) => {
+              const label = isMy ? preset.my : preset.en;
+              return (
+                <button
+                  key={preset.en}
+                  type="button"
+                  onClick={() => setTitle(label)}
+                  className="px-2.5 py-1 text-[11px] font-medium rounded-lg bg-[#0E111B] hover:bg-[#232940] text-slate-300 border border-[#2B324B]"
+                >
+                  {label}
+                </button>
+              );
+            })}
           </div>
 
           <div>
             <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-              Expense Title
+              {isMy ? "အသုံးစရိတ် ခေါင်းစဉ်" : "Expense Title"}
             </label>
             <input
               type="text"
               required
-              placeholder="e.g. Delivery charges"
+              placeholder={
+                isMy ? "ဥပမာ - ပစ္စည်းပို့ဆောင်ခ" : "e.g. Delivery charges"
+              }
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100 focus:outline-none focus:border-rose-500"
@@ -221,14 +248,14 @@ export default function ExpensesClient({
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Date
+                {isMy ? "ရက်စွဲ" : "Date"}
               </label>
               <DatePicker value={date} onChange={setDate} />
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Amount (MMK)
+                {isMy ? "ငွေပမာဏ (MMK)" : "Amount (MMK)"}
               </label>
               <input
                 type="number"
@@ -244,7 +271,7 @@ export default function ExpensesClient({
 
           <div>
             <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-              Paid Via
+              {isMy ? "ငွေပေးချေသည့် နည်းလမ်း" : "Paid Via"}
             </label>
             <PaymentMethodPicker
               value={paymentMethod}
@@ -254,7 +281,7 @@ export default function ExpensesClient({
 
           <input
             type="text"
-            placeholder="Note (optional)"
+            placeholder={isMy ? "မှတ်ချက် (ထည့်လိုကထည့်ပါ)" : "Note (optional)"}
             value={note}
             onChange={(e) => setNote(e.target.value)}
             className="w-full px-3.5 py-2.5 bg-[#0E111B] border border-[#2B324B] rounded-2xl text-sm text-slate-100"
@@ -262,9 +289,11 @@ export default function ExpensesClient({
 
           <SubmitButton
             loading={isPending}
-            loadingText="အသုံးစရိတ် သိမ်းနေပါသည်..."
+            loadingText={
+              isMy ? "အသုံးစရိတ် သိမ်းနေပါသည်..." : "Saving expense..."
+            }
           >
-            Save Expense
+            {isMy ? "အသုံးစရိတ် သိမ်းမည်" : "Save Expense"}
           </SubmitButton>
         </form>
       </BottomDrawer>
