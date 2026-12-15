@@ -62,22 +62,20 @@ export default function LoginPage() {
               <button
                 type="button"
                 onClick={() => setLang("my")}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all ${
-                  lang === "my"
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all ${lang === "my"
                     ? "bg-rose-600 text-white shadow-sm"
                     : "text-slate-400 hover:text-slate-200"
-                }`}
+                  }`}
               >
                 မြန်မာ
               </button>
               <button
                 type="button"
                 onClick={() => setLang("en")}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all ${
-                  lang === "en"
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all ${lang === "en"
                     ? "bg-rose-600 text-white shadow-sm"
                     : "text-slate-400 hover:text-slate-200"
-                }`}
+                  }`}
               >
                 EN
               </button>
@@ -86,9 +84,13 @@ export default function LoginPage() {
 
           {/* Brand Header */}
           <div className="text-center mb-8 animate-fade-up delay-75">
-            {/* <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-linear-to-br from-rose-500 via-pink-600 to-indigo-700 text-white border border-rose-400/30 shadow-lg shadow-rose-950/60 transition-transform duration-300 hover:scale-105">
-              <Sparkles className="h-7 w-7" />
-            </div> */}
+            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-linear-to-br from-rose-500 via-pink-600 to-indigo-700 text-white border border-rose-400/30 shadow-lg shadow-rose-950/60 transition-transform duration-300 hover:scale-105">
+              <img
+                src="/favicon-96x96.png"
+                alt="Ledger Book Logo"
+                className="h-9 w-9 object-contain"
+              />
+            </div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-100">
               Ledger Book
             </h1>
