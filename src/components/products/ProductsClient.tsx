@@ -19,6 +19,7 @@ import { useLanguage } from "@/lib/i18n";
 import BottomDrawer from "@/components/shared/BottomDrawer";
 import DatePicker from "@/components/shared/DatePicker";
 import EntityCombobox from "@/components/shared/EntityCombobox";
+import CameraBarcodeScanner from "@/components/pos/CameraBarcodeScanner";
 import { SubmitButton } from "@/components/ui/SubmitButton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -46,6 +47,7 @@ import {
   Barcode,
   CalendarClock,
   FolderPlus,
+  Camera,
 } from "lucide-react";
 
 export type ProductRow = {
@@ -231,6 +233,7 @@ export default function ProductsClient({
   const [pName, setPName] = useState("");
   const [pCategoryId, setPCategoryId] = useState("");
   const [pBarcode, setPBarcode] = useState("");
+  const [barcodeScannerOpen, setBarcodeScannerOpen] = useState(false);
   const [pUnit, setPUnit] = useState("pcs");
   const [pCost, setPCost] = useState("");
   const [pSell, setPSell] = useState("");
@@ -325,6 +328,7 @@ export default function ProductsClient({
     setPName("");
     setPCategoryId(categoryList[0]?.id ?? "");
     setPBarcode("");
+    setBarcodeScannerOpen(false);
     setPUnit("pcs");
     setPCost("");
     setPSell("");
@@ -343,6 +347,7 @@ export default function ProductsClient({
     setPName(p.name);
     setPCategoryId(p.categoryId ?? "");
     setPBarcode(p.barcode ?? "");
+    setBarcodeScannerOpen(false);
     setPUnit(p.unit || "pcs");
     setPCost(String(p.defaultCostPrice));
     setPSell(String(p.defaultSellPrice));
@@ -1228,7 +1233,7 @@ export default function ProductsClient({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                 {isMy ? "လက်ကားဈေး (MMK)" : "Wholesale Price"}
@@ -1247,13 +1252,24 @@ export default function ProductsClient({
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
                 Barcode / SKU
               </label>
-              <Input
-                type="text"
-                value={pBarcode}
-                onChange={(e) => setPBarcode(e.target.value)}
-                placeholder={isMy ? "Barcode ရိုက်ထည့်ပါ" : "Scan or type code"}
-                className="rounded-2xl bg-[#0E111B] border-[#2B324B] font-mono text-slate-100"
-              />
+              <div className="flex items-center gap-1.5">
+                <Input
+                  type="text"
+                  value={pBarcode}
+                  onChange={(e) => setPBarcode(e.target.value)}
+                  placeholder={isMy ? "Barcode ရိုက်ထည့်ပါ" : "Scan or type code"}
+                  className="rounded-2xl bg-[#0E111B] border-[#2B324B] font-mono text-slate-100"
+                />
+                <button
+                  type="button"
+                  onClick={() => setBarcodeScannerOpen(true)}
+                  className="h-10 px-3 rounded-2xl bg-[#0E111B] hover:bg-[#232940] text-rose-300 border border-rose-500/40 text-xs font-semibold inline-flex items-center gap-1 shrink-0 transition-colors"
+                  title={isMy ? "ကင်မရာဖြင့် Scan ဖတ်မည်" : "Scan Barcode"}
+                >
+                  <Camera className="w-4 h-4" />
+                  <span>{t.scan}</span>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -1333,6 +1349,19 @@ export default function ProductsClient({
           </SubmitButton>
         </form>
       </BottomDrawer>
+
+      {/* Camera Barcode Scanner for Add / Edit Product */}
+      <CameraBarcodeScanner
+        open={barcodeScannerOpen}
+        onDetected={(code) => {
+          setPBarcode(code);
+          setBarcodeScannerOpen(false);
+          toast.success(
+            isMy ? `Barcode ဖတ်ပြီးပါပြီ: ${code}` : `Scanned: ${code}`,
+          );
+        }}
+        onClose={() => setBarcodeScannerOpen(false)}
+      />
 
       {/* Stock-In Drawer with Weighted Average Cost (WAC) */}
       <BottomDrawer
@@ -1608,7 +1637,7 @@ export default function ProductsClient({
                   onClick={() => setAdjDirection("PLUS")}
                   className={`py-2 rounded-xl text-xs font-semibold border ${
                     adjDirection === "PLUS"
-                      ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/45"
+                      ? "bg-emerald-500/20 text-emerald-300 border-rose-500/45"
                       : "bg-[#0E111B] text-slate-400 border-[#2B324B]"
                   }`}
                 >
