@@ -86,9 +86,9 @@ export default function LoginPage() {
 
           {/* Brand Header */}
           <div className="text-center mb-8 animate-fade-up delay-75">
-            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-linear-to-br from-rose-500 via-pink-600 to-indigo-700 text-white border border-rose-400/30 shadow-lg shadow-rose-950/60 transition-transform duration-300 hover:scale-105">
+            {/* <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-linear-to-br from-rose-500 via-pink-600 to-indigo-700 text-white border border-rose-400/30 shadow-lg shadow-rose-950/60 transition-transform duration-300 hover:scale-105">
               <Sparkles className="h-7 w-7" />
-            </div>
+            </div> */}
             <h1 className="text-2xl font-bold tracking-tight text-slate-100">
               Ledger Book
             </h1>
