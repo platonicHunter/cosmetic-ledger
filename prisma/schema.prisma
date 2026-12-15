@@ -41,14 +41,14 @@ enum AdjustmentReason {
 }
 
 model User {
-  id                 String   @id @default(cuid())
+  id                 String    @id @default(cuid())
   name               String
-  username           String   @unique
+  username           String    @unique
   passwordHash       String
-  role               Role     @default(USER)
-  isActive           Boolean  @default(true)
-  monthlyFee         Int      @default(0)
-  paidAmount         Int      @default(0)
+  role               Role      @default(USER)
+  isActive           Boolean   @default(true)
+  monthlyFee         Int       @default(0)
+  paidAmount         Int       @default(0)
   billingNote        String?
   subscriptionEndsAt String?
   lastLoginAt        DateTime?
@@ -56,8 +56,8 @@ model User {
   shopAddress        String?
   receiptFooter      String?
   accountingLockDate String?
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @default(now()) @updatedAt
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @default(now()) @updatedAt
 
   categories           ProductCategory[]
   products             Product[]
@@ -71,16 +71,17 @@ model User {
   expenses             Expense[]
   cashbookEntries      CashbookEntry[]
   salesReturns         SalesReturn[]
+  dailyClosings        DailyClosing[]
   announcements        SystemAnnouncement[]
   subscriptionPayments SubscriptionPayment[]
 }
 
 model ProductCategory {
-  id        String    @id @default(cuid())
+  id        String   @id @default(cuid())
   userId    String?
   name      String
-  isActive  Boolean   @default(true)
-  createdAt DateTime  @default(now())
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
 
   user     User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
   products Product[]
@@ -99,6 +100,7 @@ model Product {
   defaultCostPrice Int
   defaultSellPrice Int
   wholesalePrice   Int?
+  wholesaleMinQty  Int?
   expiryDate       String?
   imageUrl         String?
   minStock         Int      @default(2)
@@ -170,6 +172,7 @@ model Order {
   paymentMethod PaymentMethod?
   paidDate      String?
   note          String?
+  voidReason    String?
   deletedAt     DateTime?
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @default(now()) @updatedAt
@@ -350,9 +353,31 @@ model CashbookEntry {
   @@index([userId, date])
 }
 
+model DailyClosing {
+  id              String   @id @default(cuid())
+  userId          String
+  date            String
+  openingCash     Int      @default(0)
+  cashSalesIn     Int      @default(0)
+  cashOtherIn     Int      @default(0)
+  cashExpensesOut Int      @default(0)
+  cashOtherOut    Int      @default(0)
+  expectedCash    Int      @default(0)
+  actualCash      Int
+  difference      Int      @default(0)
+  note            String?
+  closedAt        DateTime @default(now())
+  updatedAt       DateTime @default(now()) @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date])
+  @@index([userId, date])
+}
+
 model SystemAnnouncement {
   id           String   @id @default(cuid())
-  targetUserId String?  // null = ဆိုင်အားလုံး (Broadcast), userId = သီးသန့်ဆိုင်တစ်ဆိုင်တည်း
+  targetUserId String? // null = ဆိုင်အားလုံး (Broadcast), userId = သီးသန့်ဆိုင်တစ်ဆိုင်တည်း
   message      String
   type         String   @default("INFO") // GREETING, INFO, WARNING
   isActive     Boolean  @default(true)
@@ -369,7 +394,7 @@ model SubscriptionPayment {
   amount        Int
   paymentMethod String   @default("KPAY") // CASH, KPAY, WAVEPAY, AYAPAY
   monthsAdded   Int      @default(1)
-  paidDate      String   // YYYY-MM-DD (Yangon date)
+  paidDate      String // YYYY-MM-DD (Yangon date)
   note          String?
   createdAt     DateTime @default(now())
 
@@ -382,8 +407,8 @@ model AdminAuditLog {
   id         String   @id @default(cuid())
   adminId    String
   adminName  String
-  action     String   // e.g. "CREATE_SHOP", "RECORD_PAYMENT", "TOGGLE_STATUS", "RESET_PASSWORD", "CREATE_DEMO", "DELETE_USER"
-  targetName String?  // e.g. "Htoo Myat Shop (@htoomyat)"
+  action     String // e.g. "CREATE_SHOP", "RECORD_PAYMENT", "TOGGLE_STATUS", "RESET_PASSWORD", "CREATE_DEMO", "DELETE_USER"
+  targetName String? // e.g. "Htoo Myat Shop (@htoomyat)"
   detail     String?
   createdAt  DateTime @default(now())
 
