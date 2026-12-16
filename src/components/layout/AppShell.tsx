@@ -125,9 +125,9 @@ export default function AppShell({ user, children }: Props) {
   }
 
   return (
-    <div className="min-h-screen bg-[#0B0D14] text-slate-100 flex flex-col md:flex-row">
-      {/* Desktop & Tablet Sidebar */}
-      <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 bg-[#111420] border-r border-[#262C42] px-4 py-5 justify-between overflow-y-auto">
+    <div className="min-h-screen bg-[#0B0D14] text-slate-100 flex flex-col lg:flex-row">
+      {/* Desktop Sidebar (lg: 1024px+) */}
+      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-[#111420] border-r border-[#262C42] px-4 py-5 justify-between overflow-y-auto">
         <div className="space-y-4">
           <div className="flex items-center gap-3 px-2">
             <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-linear-to-br from-rose-500 via-pink-600 to-indigo-700 text-white border border-rose-400/30 shadow-md shadow-rose-950/60 shrink-0">
@@ -245,8 +245,8 @@ export default function AppShell({ user, children }: Props) {
       </aside>
 
       {/* Main Content Area */}
-      <div className="flex-1 md:pl-64 pb-24 md:pb-10 bg-[#0B0D14]">
-        <header className="md:hidden sticky top-0 z-20 bg-[#111420]/95 backdrop-blur-xl border-b border-[#262C42] px-3.5 py-2.5 flex items-center justify-between gap-3">
+      <div className="flex-1 lg:pl-64 pb-24 lg:pb-10 bg-[#0B0D14]">
+        <header className="lg:hidden sticky top-0 z-20 bg-[#111420]/95 backdrop-blur-xl border-b border-[#262C42] px-3.5 py-2.5 flex items-center justify-between gap-3">
           <Link href="/" className="flex items-center gap-2.5 min-w-0 flex-1">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-linear-to-br from-rose-500 via-pink-600 to-indigo-700 text-white border border-rose-400/30 shadow-sm shadow-rose-950/50 shrink-0">
               <Sparkles className="w-4 h-4" />
@@ -287,10 +287,10 @@ export default function AppShell({ user, children }: Props) {
           </div>
         </header>
 
-        <main className="p-4 sm:p-8">{children}</main>
+        <main className="p-4 sm:p-6 lg:p-8">{children}</main>
       </div>
 
-      {/* Extracted Mobile Menu Drawer */}
+      {/* Extracted Mobile & Tablet Menu Drawer */}
       <MobileMenuDrawer
         open={menuOpen}
         onClose={() => setMenuOpen(false)}
@@ -302,9 +302,9 @@ export default function AppShell({ user, children }: Props) {
         signOutLabel={t.signOut}
       />
 
-      {/* Mobile Bottom Navigation */}
+      {/* Mobile & Tablet Bottom Navigation */}
       <nav
-        className={`md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#111420]/95 backdrop-blur-xl border-t border-[#262C42] grid ${
+        className={`lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[#111420]/95 backdrop-blur-xl border-t border-[#262C42] grid ${
           mobileItems.length <= 3 ? "grid-cols-3" : "grid-cols-5"
         } px-1 py-1.5`}
       >

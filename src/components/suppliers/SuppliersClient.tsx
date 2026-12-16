@@ -1,35 +1,21 @@
 "use client";
 
-import Link from "next/link";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { toggleArchiveSupplierAction } from "@/actions/supplier.actions";
 import { useLanguage } from "@/lib/i18n";
+import PaginationBar from "@/components/shared/PaginationBar";
+import ViewModeToggle, {
+  usePersistedViewMode,
+} from "@/components/shared/ViewModeToggle";
 import { formatMMK } from "@/lib/constants";
 import AddSupplierDrawer from "./AddSupplierDrawer";
 import SupplierPaymentDrawer from "./SupplierPaymentDrawer";
-import {
-  Truck,
-  Plus,
-  Search,
-  Phone,
-  ArrowUpRight,
-  Wallet,
-  Archive,
-  RotateCcw,
-} from "lucide-react";
+import SuppliersListView from "./SuppliersListView";
+import type { SupplierSummary } from "./types";
+import { Truck, Plus, Search, Wallet } from "lucide-react";
 
-export type SupplierSummary = {
-  id: string;
-  name: string;
-  phone: string | null;
-  openingBalance: number;
-  note: string | null;
-  isArchived: boolean;
-  totalPurchased: number;
-  totalPaid: number;
-  balanceDue: number;
-};
+export type { SupplierSummary } from "./types";
 
 export default function SuppliersClient({
   suppliers,
@@ -41,6 +27,12 @@ export default function SuppliersClient({
   const { lang } = useLanguage();
   const isMy = lang === "my";
 
+  const [viewMode, setViewMode] = usePersistedViewMode(
+    "ledger_view_suppliers",
+    "table",
+  );
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
   const [search, setSearch] = useState("");
   const [showArchived, setShowArchived] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
@@ -66,8 +58,32 @@ export default function SuppliersClient({
     return true;
   });
 
+  const totalPages = Math.max(1, Math.ceil(visible.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const paginated = visible.slice(
+    (safePage - 1) * pageSize,
+    safePage * pageSize,
+  );
+
+  function handleArchiveToggle(s: SupplierSummary) {
+    startTransition(async () => {
+      const res = await toggleArchiveSupplierAction(s.id);
+      if (res?.error) toast.error(res.error);
+      else
+        toast.success(
+          isMy
+            ? s.isArchived
+              ? "ပြန်လည်ဖွင့်လှစ်ပြီးပါပြီ"
+              : "ပိတ်သိမ်းပြီးပါပြီ"
+            : s.isArchived
+              ? "Supplier restored"
+              : "Supplier archived",
+        );
+    });
+  }
+
   return (
-    <div className="max-w-5xl mx-auto space-y-6">
+    <div className="max-w-5xl mx-auto space-y-6 pb-8">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-fade-up">
         <div>
@@ -122,27 +138,15 @@ export default function SuppliersClient({
         </div>
       </div>
 
-      {/* Search & Filter */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-up delay-150">
-        <div className="relative w-full sm:max-w-xs">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={
-              isMy
-                ? "အမည် သို့မဟုတ် ဖုန်းနံပါတ် ရှာပါ..."
-                : "Search supplier name or phone..."
-            }
-            className="w-full pl-9 pr-3 py-2 bg-[#171B2B] border border-[#2C334D] rounded-xl text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-rose-500"
-          />
-        </div>
-
+      {/* Search, Archive Filter & View Toggle */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 animate-fade-up delay-150">
         <button
           type="button"
-          onClick={() => setShowArchived((v) => !v)}
-          className={`self-start sm:self-auto px-3.5 py-2 rounded-xl text-xs font-semibold border transition-all ${
+          onClick={() => {
+            setShowArchived((v) => !v);
+            setPage(1);
+          }}
+          className={`self-start px-3.5 py-2 rounded-xl text-xs font-semibold border transition-all ${
             showArchived
               ? "bg-rose-500/20 text-rose-300 border-rose-500/45"
               : "bg-[#171B2B] text-slate-400 border-[#2C334D] hover:text-slate-200"
@@ -156,130 +160,49 @@ export default function SuppliersClient({
               ? "ပိတ်သိမ်းထားသည်များ ကြည့်ရန်"
               : "Show Archived"}
         </button>
+
+        <div className="flex items-center gap-2 w-full lg:w-auto lg:min-w-80 lg:max-w-md justify-end">
+          <div className="relative flex-1 min-w-0">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+              placeholder={
+                isMy
+                  ? "အမည် သို့မဟုတ် ဖုန်းနံပါတ် ရှာပါ..."
+                  : "Search supplier name or phone..."
+              }
+              className="w-full h-9 pl-9 pr-3 bg-[#171B2B] border border-[#2C334D] rounded-xl text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-rose-500"
+            />
+          </div>
+
+          <ViewModeToggle mode={viewMode} onChange={setViewMode} isMy={isMy} />
+        </div>
       </div>
 
-      {/* Supplier Cards */}
+      {/* Supplier List + Pagination */}
       <div className="space-y-3 animate-fade-up delay-225">
-        {visible.length === 0 ? (
-          <div className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-8 text-center">
-            <p className="text-sm text-slate-400">
-              {isMy ? "ပစ္စည်းသွင်းသူစာရင်း မတွေ့ပါ။" : "No suppliers found."}
-            </p>
-          </div>
-        ) : (
-          visible.map((s) => (
-            <div
-              key={s.id}
-              className="bg-[#171B2B] hover:bg-[#1C2134] border border-[#2C334D] hover:border-rose-500/50 rounded-3xl p-4 sm:p-5 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-            >
-              <div className="space-y-1.5 min-w-0">
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <Link
-                    href={`/suppliers/${s.id}`}
-                    className="font-bold text-base text-white hover:text-rose-300 inline-flex items-center gap-1 transition-colors"
-                  >
-                    <span>{s.name}</span>
-                    <ArrowUpRight className="w-4 h-4 text-rose-400 shrink-0" />
-                  </Link>
-                  <span
-                    className={`font-mono text-xs font-bold px-2.5 py-0.5 rounded-full border ${
-                      s.balanceDue > 0
-                        ? "bg-amber-500/15 text-amber-300 border-amber-500/40"
-                        : s.balanceDue < 0
-                          ? "bg-sky-500/15 text-sky-300 border-sky-500/40"
-                          : "bg-emerald-500/15 text-emerald-300 border-emerald-500/40"
-                    }`}
-                  >
-                    {s.balanceDue > 0
-                      ? `${isMy ? "ပေးရန်ကျန်" : "Due"}: ${formatMMK(s.balanceDue)}`
-                      : s.balanceDue < 0
-                        ? `${isMy ? "ကြိုပေးငွေ" : "Advance"}: ${formatMMK(Math.abs(s.balanceDue))}`
-                        : isMy
-                          ? "ရှင်းပြီး"
-                          : "Settled"}
-                  </span>
-                </div>
+        <SuppliersListView
+          suppliers={paginated}
+          viewMode={viewMode}
+          isPending={isPending}
+          onPay={setPayTarget}
+          onArchiveToggle={handleArchiveToggle}
+        />
 
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400">
-                  {s.phone && (
-                    <span className="inline-flex items-center gap-1 font-mono text-slate-300">
-                      <Phone className="w-3 h-3 text-rose-400" />
-                      {s.phone}
-                    </span>
-                  )}
-                  <span>
-                    {isMy ? "အဝယ်စုစုပေါင်း" : "Purchases"}:{" "}
-                    <strong className="font-mono text-slate-200">
-                      {formatMMK(s.totalPurchased)}
-                    </strong>
-                  </span>
-                  <span>
-                    {isMy ? "ပေးချေပြီး" : "Paid"}:{" "}
-                    <strong className="font-mono text-emerald-300">
-                      {formatMMK(s.totalPaid)}
-                    </strong>
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 self-end sm:self-auto shrink-0">
-                {!s.isArchived && (
-                  <button
-                    type="button"
-                    onClick={() => setPayTarget(s)}
-                    className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/35 transition-colors"
-                  >
-                    {isMy ? "ငွေပေးချေမည်" : "Record Payment"}
-                  </button>
-                )}
-
-                <Link
-                  href={`/suppliers/${s.id}`}
-                  className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-[#0F121D] hover:bg-[#232940] text-slate-200 border border-[#2C334D] transition-colors"
-                >
-                  {isMy ? "စာရင်းချုပ်" : "Ledger"}
-                </Link>
-
-                <button
-                  type="button"
-                  disabled={isPending}
-                  onClick={() =>
-                    startTransition(async () => {
-                      const res = await toggleArchiveSupplierAction(s.id);
-                      if (res?.error) toast.error(res.error);
-                      else
-                        toast.success(
-                          isMy
-                            ? s.isArchived
-                              ? "ပြန်လည်ဖွင့်လှစ်ပြီးပါပြီ"
-                              : "ပိတ်သိမ်းပြီးပါပြီ"
-                            : s.isArchived
-                              ? "Supplier restored"
-                              : "Supplier archived",
-                        );
-                    })
-                  }
-                  className="p-2 rounded-xl bg-[#0F121D] hover:bg-[#232940] text-slate-300 hover:text-amber-300 border border-[#2C334D] transition-colors"
-                  title={
-                    s.isArchived
-                      ? isMy
-                        ? "ပြန်ဖွင့်မည်"
-                        : "Restore"
-                      : isMy
-                        ? "ပိတ်သိမ်းမည်"
-                        : "Archive"
-                  }
-                >
-                  {s.isArchived ? (
-                    <RotateCcw className="w-3.5 h-3.5" />
-                  ) : (
-                    <Archive className="w-3.5 h-3.5" />
-                  )}
-                </button>
-              </div>
-            </div>
-          ))
-        )}
+        <PaginationBar
+          page={safePage}
+          totalPages={totalPages}
+          totalItems={visible.length}
+          pageSize={pageSize}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+          isMy={isMy}
+        />
       </div>
 
       {/* Extracted Drawers */}

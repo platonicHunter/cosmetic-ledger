@@ -50,7 +50,7 @@ export default function MobileMenuDrawer({
   const initials = user.name.slice(0, 2).toUpperCase();
 
   return (
-    <div className="md:hidden fixed inset-0 z-50">
+    <div className="lg:hidden fixed inset-0 z-50">
       <div
         className="fixed inset-0 bg-black/70 backdrop-blur-xs"
         onClick={onClose}
