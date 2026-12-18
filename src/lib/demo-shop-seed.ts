@@ -598,7 +598,7 @@ export async function seedDemoShopAccounts(params: {
         passwordHash,
         role: "USER",
         isActive: true,
-        monthlyFee: 30000,
+        monthlyFee: 0,
         paidAmount: 0,
         subscriptionEndsAt: params.expiryISO,
         billingNote: DEMO_BILLING_NOTE,
