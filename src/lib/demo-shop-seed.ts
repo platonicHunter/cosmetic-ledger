@@ -599,7 +599,7 @@ export async function seedDemoShopAccounts(params: {
         role: "USER",
         isActive: true,
         monthlyFee: 30000,
-        paidAmount: 30000,
+        paidAmount: 0,
         subscriptionEndsAt: params.expiryISO,
         billingNote: DEMO_BILLING_NOTE,
         shopPhone: preset.shopPhone,
