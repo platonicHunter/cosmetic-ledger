@@ -26,6 +26,7 @@ import {
   Menu,
   Loader2,
   Languages,
+  BookOpen,
 } from "lucide-react";
 
 type Props = {
@@ -131,7 +132,7 @@ export default function AppShell({ user, children }: Props) {
         <div className="space-y-4">
           <div className="flex items-center gap-3 px-2">
             <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-linear-to-br from-rose-500 via-pink-600 to-indigo-700 text-white border border-rose-400/30 shadow-md shadow-rose-950/60 shrink-0">
-              <Sparkles className="w-5 h-5" />
+              <BookOpen className="w-5 h-5" />         
             </div>
             <div>
               <h2 className="font-bold text-base tracking-tight text-slate-100">
