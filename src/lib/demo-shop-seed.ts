@@ -21,7 +21,7 @@ type DemoProductSeed = {
   wholesaleMinQty: number;
   qty: number;
   minStock: number;
-  expiryOffsetDays?: number; // positive days from today
+  expiryOffsetDays?: number;
 };
 
 type DemoShopPreset = {
@@ -131,7 +131,7 @@ const DEMO_SHOP_PRESETS: DemoShopPreset[] = [
         sell: 31500,
         wholesale: 28500,
         wholesaleMinQty: 3,
-        qty: 6, // Will become Low Stock after sales
+        qty: 6,
         minStock: 5,
       },
       {
@@ -155,7 +155,7 @@ const DEMO_SHOP_PRESETS: DemoShopPreset[] = [
         sell: 18000,
         wholesale: 16000,
         wholesaleMinQty: 6,
-        qty: 5, // Low stock
+        qty: 5,
         minStock: 6,
       },
       {
@@ -229,7 +229,7 @@ const DEMO_SHOP_PRESETS: DemoShopPreset[] = [
         wholesaleMinQty: 5,
         qty: 14,
         minStock: 5,
-        expiryOffsetDays: 22, // Expiring soon alert!
+        expiryOffsetDays: 22,
       },
       {
         name: "Peripera Ink Airy Velvet #08 Pretty Orange",
@@ -240,9 +240,9 @@ const DEMO_SHOP_PRESETS: DemoShopPreset[] = [
         sell: 15000,
         wholesale: 13200,
         wholesaleMinQty: 6,
-        qty: 4, // Low stock
+        qty: 4,
         minStock: 5,
-        expiryOffsetDays: 14, // Expiring soon alert!
+        expiryOffsetDays: 14,
       },
       {
         name: "Mediheal Tea Tree Essential Mask (Box 10)",
@@ -337,7 +337,7 @@ const DEMO_SHOP_PRESETS: DemoShopPreset[] = [
         sell: 24000,
         wholesale: 21500,
         wholesaleMinQty: 4,
-        qty: 5, // Low stock
+        qty: 5,
         minStock: 5,
       },
       {
@@ -397,9 +397,9 @@ const DEMO_SHOP_PRESETS: DemoShopPreset[] = [
         sell: 25000,
         wholesale: 22500,
         wholesaleMinQty: 4,
-        qty: 4, // Low stock
+        qty: 4,
         minStock: 5,
-        expiryOffsetDays: 18, // Expiring soon!
+        expiryOffsetDays: 18,
       },
       {
         name: "Cetaphil Gentle Skin Cleanser 500ml",
@@ -436,7 +436,7 @@ const DEMO_SHOP_PRESETS: DemoShopPreset[] = [
         wholesaleMinQty: 6,
         qty: 25,
         minStock: 6,
-        expiryOffsetDays: 25, // Expiring soon!
+        expiryOffsetDays: 25,
       },
       {
         name: "Round Lab Birch Juice Moisturizing Sun",
@@ -459,7 +459,7 @@ const DEMO_SHOP_PRESETS: DemoShopPreset[] = [
         sell: 29500,
         wholesale: 26500,
         wholesaleMinQty: 4,
-        qty: 3, // Low stock
+        qty: 3,
         minStock: 5,
       },
       {
@@ -527,14 +527,11 @@ export async function deleteShopUsersSafely(userIds: string[]) {
 export async function purgeExistingDemoShops() {
   const demoNames = DEMO_SHOP_PRESETS.map((p) => `${p.shopTitle} (Demo)`);
 
+  // Match strictly by billingNote or exact preset "(Demo)" name so real shops starting with "demo" are never deleted
   const existingDemos = await prisma.user.findMany({
     where: {
       role: "USER",
-      OR: [
-        { billingNote: DEMO_BILLING_NOTE },
-        { name: { in: demoNames } },
-        { username: { startsWith: "demo" } },
-      ],
+      OR: [{ billingNote: DEMO_BILLING_NOTE }, { name: { in: demoNames } }],
     },
     select: { id: true, username: true },
   });
@@ -561,7 +558,6 @@ export async function seedDemoShopAccounts(params: {
   const count = Math.min(params.count ?? 2, DEMO_SHOP_PRESETS.length);
   const passwordHash = await bcrypt.hash("1234", 10);
 
-  // Ensure standard global categories exist
   const requiredCategories = [
     "Skincare",
     "Makeup",
@@ -608,7 +604,6 @@ export async function seedDemoShopAccounts(params: {
       },
     });
 
-    // 1. Create Suppliers
     const createdSuppliers = [];
     for (const sup of preset.suppliers) {
       const s = await prisma.supplier.create({
@@ -622,7 +617,6 @@ export async function seedDemoShopAccounts(params: {
       createdSuppliers.push(s);
     }
 
-    // 2. Create Customers
     const createdCustomers = [];
     for (const cust of preset.customers) {
       const c = await prisma.customer.create({
@@ -636,7 +630,6 @@ export async function seedDemoShopAccounts(params: {
       createdCustomers.push(c);
     }
 
-    // 3. Create 15 Products + Initial Stock-Ins across Suppliers
     const stockInDate = shiftDaysISO(params.todayISO, -12);
     const createdProducts: {
       id: string;
@@ -690,7 +683,6 @@ export async function seedDemoShopAccounts(params: {
       createdProducts.push(prod);
     }
 
-    // 4. Cashbook: Owner Capital In + Transfer + Drawing (so Wallets look realistic)
     await prisma.cashbookEntry.createMany({
       data: [
         {
@@ -729,7 +721,6 @@ export async function seedDemoShopAccounts(params: {
       ],
     });
 
-    // 5. Supplier Partial Payments (leaves realistic Payable balances)
     const sup0Total = supplierTotals.get(createdSuppliers[0].id) ?? 0;
     const sup1Total = supplierTotals.get(createdSuppliers[1].id) ?? 0;
     const sup2Total = supplierTotals.get(createdSuppliers[2].id) ?? 0;
@@ -763,7 +754,6 @@ export async function seedDemoShopAccounts(params: {
       ],
     });
 
-    // 6. Create 12 Realistic Sales Orders across Today and Past 10 Days
     const orderTemplates: {
       dayOffset: number;
       custIdx: number;
@@ -856,7 +846,7 @@ export async function seedDemoShopAccounts(params: {
         dayOffset: -3,
         custIdx: 5,
         items: [
-          { prodIdx: 4, qty: 2 }, // Pushes product #4 into Low Stock
+          { prodIdx: 4, qty: 2 },
           { prodIdx: 12, qty: 1 },
         ],
         discount: 0,
@@ -999,7 +989,6 @@ export async function seedDemoShopAccounts(params: {
       }
     }
 
-    // 7. Operating Expenses (5 realistic entries)
     await prisma.expense.createMany({
       data: [
         {
@@ -1045,7 +1034,6 @@ export async function seedDemoShopAccounts(params: {
       ],
     });
 
-    // 8. Stock Adjustments (Damaged + Tester so Reports & Movements show them)
     await prisma.stockAdjustment.createMany({
       data: [
         {

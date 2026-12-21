@@ -1,12 +1,22 @@
 import { redirect } from "next/navigation";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import UserManagementClient, {
   ManagedUserRow,
 } from "@/components/admin/UserManagementClient";
+import { getTodayYangonISO } from "@/lib/date";
 
 export default async function AdminUsersPage() {
-  const user = await getCurrentUser();
+  const user = await getSessionUser();
+  if (!user) redirect("/api/auth/clear-session");
+  const isLocked =
+    !user.isActive ||
+    (user.role === "USER" &&
+      Boolean(
+        user.subscriptionEndsAt &&
+        user.subscriptionEndsAt < getTodayYangonISO(),
+      ));
+  if (isLocked) return null;
   if (!user || user.role !== "ADMIN") redirect("/");
 
   const users = await prisma.user.findMany({

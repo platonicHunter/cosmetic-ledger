@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getTodayYangonISO } from "@/lib/date";
 import SuppliersClient, {
@@ -7,8 +7,16 @@ import SuppliersClient, {
 } from "@/components/suppliers/SuppliersClient";
 
 export default async function SuppliersPage() {
-  const user = await getCurrentUser();
-  if (!user) redirect("/login");
+  const user = await getSessionUser();
+  if (!user) redirect("/api/auth/clear-session");
+  const isLocked =
+    !user.isActive ||
+    (user.role === "USER" &&
+      Boolean(
+        user.subscriptionEndsAt &&
+        user.subscriptionEndsAt < getTodayYangonISO(),
+      ));
+  if (isLocked) return null;
 
   const [suppliers, purchaseSums, paymentSums] = await Promise.all([
     prisma.supplier.findMany({
@@ -28,10 +36,10 @@ export default async function SuppliersPage() {
   ]);
 
   const purchaseMap = new Map(
-    purchaseSums.map((p) => [p.supplierId, p._sum.totalCost ?? 0])
+    purchaseSums.map((p) => [p.supplierId, p._sum.totalCost ?? 0]),
   );
   const paymentMap = new Map(
-    paymentSums.map((p) => [p.supplierId, p._sum.amount ?? 0])
+    paymentSums.map((p) => [p.supplierId, p._sum.amount ?? 0]),
   );
 
   const summaries: SupplierSummary[] = suppliers.map((s) => {
@@ -51,9 +59,6 @@ export default async function SuppliersPage() {
   });
 
   return (
-    <SuppliersClient
-      suppliers={summaries}
-      todayISO={getTodayYangonISO()}
-    />
+    <SuppliersClient suppliers={summaries} todayISO={getTodayYangonISO()} />
   );
 }

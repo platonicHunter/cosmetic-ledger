@@ -46,6 +46,7 @@ export type CashbookLedgerRow = {
   createdAt: string;
   kind:
     | "CUSTOMER_IN"
+    | "REFUND_OUT"
     | "SUPPLIER_OUT"
     | "EXPENSE"
     | "TRANSFER"
@@ -285,6 +286,10 @@ export default function CashbookClient({
             {
               id: "CUSTOMER_IN",
               label: isMy ? "အရောင်း / ဝယ်သူငွေသွင်း" : "Sales / Customer In",
+            },
+            {
+              id: "REFUND_OUT",
+              label: isMy ? "ပြန်အမ်းငွေ" : "Refunds",
             },
             {
               id: "SUPPLIER_OUT",

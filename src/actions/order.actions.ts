@@ -354,8 +354,7 @@ export async function deleteSaleAction(orderId: string, voidReason?: string) {
         data: { deletedAt: now },
       });
 
-      // If this order previously had partial returns, void those SALES_RETURN stock additions
-      // so product stock is not double-restored when the parent order is voided
+      // Void previous SALES_RETURN stock additions so stock is not double-restored
       if (order.returns.length > 0) {
         await tx.stockAdjustment.updateMany({
           where: {
@@ -412,6 +411,8 @@ export async function createSalesReturnAction(
     return { error: parsed.error.issues[0].message };
   }
 
+  let customerId = "";
+
   try {
     await assertDateUnlocked(user.id, parsed.data.returnDate);
 
@@ -428,6 +429,7 @@ export async function createSalesReturnAction(
       });
 
       if (!order) throw new Error("Sales order not found");
+      customerId = order.customerId;
 
       const itemMap = new Map(order.items.map((it) => [it.id, it]));
       let returnTotal = 0;
@@ -465,12 +467,25 @@ export async function createSalesReturnAction(
         });
       }
 
+      // Prorate order-level discount across returned items and cap cash refund to paidAmount
+      const ratio =
+        order.subtotal > 0 ? Math.min(1, returnTotal / order.subtotal) : 0;
+      const discountAdj = Math.min(
+        order.discount,
+        Math.round(order.discount * ratio),
+      );
+      const netReturnValue = Math.max(0, returnTotal - discountAdj);
+
       const unpaidBefore = Math.max(0, order.totalAmount - order.paidAmount);
-      const creditReduced = Math.min(unpaidBefore, returnTotal);
-      const cashRefundAmount = Math.max(0, returnTotal - creditReduced);
+      const creditReduced = Math.min(unpaidBefore, netReturnValue);
+      const cashRefundAmount = Math.min(
+        order.paidAmount,
+        Math.max(0, netReturnValue - creditReduced),
+      );
 
       const newSubtotal = Math.max(0, order.subtotal - returnTotal);
-      const newTotalAmount = Math.max(0, order.totalAmount - returnTotal);
+      const newDiscount = Math.max(0, order.discount - discountAdj);
+      const newTotalAmount = Math.max(0, order.totalAmount - netReturnValue);
       const newPaidAmount = Math.max(0, order.paidAmount - cashRefundAmount);
 
       const newStatus: "PAID" | "PARTIAL" | "UNPAID" =
@@ -491,7 +506,7 @@ export async function createSalesReturnAction(
           orderId: order.id,
           customerId: order.customerId,
           returnDate: parsed.data.returnDate,
-          totalAmount: returnTotal,
+          totalAmount: netReturnValue,
           creditReduced,
           cashRefundAmount,
           refundMethod: cashRefundAmount > 0 ? parsed.data.refundMethod : null,
@@ -524,6 +539,7 @@ export async function createSalesReturnAction(
         where: { id: order.id },
         data: {
           subtotal: newSubtotal,
+          discount: newDiscount,
           totalAmount: newTotalAmount,
           paidAmount: newPaidAmount,
           status: newStatus,
@@ -554,6 +570,7 @@ export async function createSalesReturnAction(
   revalidatePath("/sales");
   revalidatePath("/pos");
   revalidatePath("/customers");
+  if (customerId) revalidatePath(`/customers/${customerId}`);
   revalidatePath("/products");
   revalidatePath("/cashbook");
   revalidatePath("/reports");

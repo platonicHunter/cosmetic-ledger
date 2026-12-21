@@ -1,5 +1,5 @@
 import { notFound, redirect } from "next/navigation";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentUser, getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getTodayYangonISO } from "@/lib/date";
 import SupplierDetailClient from "@/components/suppliers/SupplierDetailClient";
@@ -9,8 +9,16 @@ export default async function SupplierDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const user = await getCurrentUser();
-  if (!user) redirect("/login");
+  const user = await getSessionUser();
+  if (!user) redirect("/api/auth/clear-session");
+  const isLocked =
+    !user.isActive ||
+    (user.role === "USER" &&
+      Boolean(
+        user.subscriptionEndsAt &&
+        user.subscriptionEndsAt < getTodayYangonISO(),
+      ));
+  if (isLocked) return null;
 
   const { id } = await params;
 

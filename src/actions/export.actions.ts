@@ -354,7 +354,7 @@ export async function exportAccountingExcelAction(input: {
     allOrderItems.map((o) => [o.productId, o._sum.quantity ?? 0]),
   );
 
-  // 1. Inventory Rows (including Wholesale Price & Min Wholesale Qty)
+  // 1. Inventory Rows
   const inventoryRows = products.map((p) => {
     const currentStock =
       (inQtyMap.get(p.id) ?? 0) +
@@ -380,7 +380,7 @@ export async function exportAccountingExcelAction(input: {
     .filter((r) => r.status === "Active")
     .reduce((s, r) => s + r.valuation, 0);
 
-  // 2. Sales Ledger Rows (Net of Sales Returns)
+  // 2. Sales Ledger Rows
   let totalSalesRevenue = 0;
   let totalCollectedSales = 0;
   let totalUnpaidSales = 0;
@@ -510,7 +510,7 @@ export async function exportAccountingExcelAction(input: {
     .filter((r) => r.status === "Active")
     .reduce((s, r) => s + r.due, 0);
 
-  // 5. Expenses & Cashbook Rows
+  // 5. Expenses & Cashbook Rows (internal TRANSFER excluded from SUM total)
   const expenseAndCashRows = [
     ...expenses.map((ex) => ({
       date: ex.date,
@@ -542,20 +542,33 @@ export async function exportAccountingExcelAction(input: {
       to: "-",
       note: sp.note ?? "",
     })),
-    ...cashbookEntries.map((cb) => ({
-      date: cb.date,
-      category: cb.type,
-      description:
-        cb.type === "CAPITAL_IN"
-          ? "Owner Capital In"
+    ...cashbookEntries.map((cb) => {
+      const isTransfer = cb.type === "TRANSFER";
+      const baseNote = cb.note ?? "";
+      const transferTag = `[Transfer ${cb.amount.toLocaleString("en-US")} Ks]`;
+      return {
+        date: cb.date,
+        category: cb.type,
+        description:
+          cb.type === "CAPITAL_IN"
+            ? "Owner Capital In"
+            : cb.type === "OWNER_DRAWING"
+              ? "Owner Drawing"
+              : "Wallet Transfer",
+        amount: isTransfer
+          ? 0
           : cb.type === "OWNER_DRAWING"
-            ? "Owner Drawing"
-            : "Wallet Transfer",
-      amount: cb.type === "OWNER_DRAWING" ? -cb.amount : cb.amount,
-      from: cb.fromMethod ?? "-",
-      to: cb.toMethod ?? "-",
-      note: cb.note ?? "",
-    })),
+            ? -cb.amount
+            : cb.amount,
+        from: cb.fromMethod ?? "-",
+        to: cb.toMethod ?? "-",
+        note: isTransfer
+          ? baseNote
+            ? `${baseNote} ${transferTag}`
+            : transferTag
+          : baseNote,
+      };
+    }),
   ].sort((a, b) => a.date.localeCompare(b.date));
 
   // 6. Daily Closings Rows
@@ -782,7 +795,6 @@ export async function exportAccountingExcelAction(input: {
     { sumKeys: ["totalValue"] },
   );
 
-  // Separate Receivables & Payables Tables on "Customers & Suppliers" Sheet
   const partyWs = wb.addWorksheet("Customers & Suppliers", {
     views: [{ state: "frozen", ySplit: 2 }],
     pageSetup: {

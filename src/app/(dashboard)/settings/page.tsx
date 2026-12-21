@@ -1,15 +1,23 @@
 import { redirect } from "next/navigation";
-import { getCurrentUser } from "@/lib/auth";
+import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getTodayYangonISO } from "@/lib/date";
 import SettingsClient from "@/components/settings/SettingsClient";
 
 export default async function SettingsPage() {
-  const sessionUser = await getCurrentUser();
-  if (!sessionUser) redirect("/login");
+  const user = await getSessionUser();
+  if (!user) redirect("/api/auth/clear-session");
+  const isLocked =
+    !user.isActive ||
+    (user.role === "USER" &&
+      Boolean(
+        user.subscriptionEndsAt &&
+        user.subscriptionEndsAt < getTodayYangonISO(),
+      ));
+  if (isLocked) return null;
 
   const dbUser = await prisma.user.findUnique({
-    where: { id: sessionUser.id },
+    where: { id: user.id },
     select: {
       name: true,
       username: true,
@@ -20,7 +28,7 @@ export default async function SettingsPage() {
     },
   });
 
-  if (!dbUser) redirect("/login");
+  if (!dbUser) redirect("/api/auth/clear-session");
 
   return (
     <SettingsClient

@@ -268,6 +268,7 @@ export async function resetUserPasswordAction(
     where: { id: userId },
     select: { name: true, username: true },
   });
+  if (!target) return { error: "User not found" };
 
   const passwordHash = await bcrypt.hash(newPassword.trim(), 10);
   await prisma.user.update({
@@ -275,14 +276,12 @@ export async function resetUserPasswordAction(
     data: { passwordHash },
   });
 
-  if (target) {
-    await logAdminAction(
-      admin,
-      "RESET_PASSWORD",
-      `${target.name} (@${target.username})`,
-      "Password reset by admin",
-    );
-  }
+  await logAdminAction(
+    admin,
+    "RESET_PASSWORD",
+    `${target.name} (@${target.username})`,
+    "Password reset by admin",
+  );
 
   revalidatePath("/admin/users");
   revalidatePath("/");
@@ -297,30 +296,45 @@ export async function updateUserBillingAction(
     billingNote?: string;
     subscriptionEndsAt?: string | null;
   },
-) {
-  const admin = await requireAdmin();
-  if (!userId) return { error: "User not found" };
+): Promise<{ success: true } | { error: string }> {
+  try {
+    const admin = await requireAdmin();
+    if (!userId) return { error: "User not found" };
 
-  const target = await prisma.user.update({
-    where: { id: userId },
-    data: {
-      monthlyFee: Math.max(0, Math.round(input.monthlyFee)),
-      paidAmount: Math.max(0, Math.round(input.paidAmount)),
-      billingNote: input.billingNote?.trim() || null,
-      subscriptionEndsAt: input.subscriptionEndsAt?.trim() || null,
-    },
-  });
+    const existing = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true },
+    });
+    if (!existing) return { error: "User not found" };
 
-  await logAdminAction(
-    admin,
-    "UPDATE_BILLING",
-    `${target.name} (@${target.username})`,
-    `Fee: ${target.monthlyFee.toLocaleString()} Ks, Exp: ${target.subscriptionEndsAt ?? "None"}`,
-  );
+    const target = await prisma.user.update({
+      where: { id: userId },
+      data: {
+        monthlyFee: Math.max(0, Math.round(input.monthlyFee)),
+        paidAmount: Math.max(0, Math.round(input.paidAmount)),
+        billingNote: input.billingNote?.trim() || null,
+        subscriptionEndsAt: input.subscriptionEndsAt?.trim() || null,
+      },
+    });
 
-  revalidatePath("/admin/users");
-  revalidatePath("/");
-  return { success: true };
+    await logAdminAction(
+      admin,
+      "UPDATE_BILLING",
+      `${target.name} (@${target.username})`,
+      `Fee: ${target.monthlyFee.toLocaleString()} Ks, Exp: ${target.subscriptionEndsAt ?? "None"}`,
+    );
+
+    revalidatePath("/admin/users");
+    revalidatePath("/");
+    return { success: true };
+  } catch (err) {
+    return {
+      error:
+        err instanceof Error
+          ? err.message
+          : "Failed to update billing settings",
+    };
+  }
 }
 
 const recordSubscriptionPaymentSchema = z.object({
@@ -489,14 +503,14 @@ export async function createCategoryAction(input: string | { name: string }) {
   }
 
   const existing = await prisma.productCategory.findFirst({
-    where: { name: { equals: name, mode: "insensitive" } },
+    where: { userId: null, name: { equals: name, mode: "insensitive" } },
   });
   if (existing) {
     return { error: "Category already exists" };
   }
 
   await prisma.productCategory.create({
-    data: { name, isActive: true },
+    data: { userId: null, name, isActive: true },
   });
 
   await logAdminAction(admin, "CREATE_CATEGORY", name, "Added global category");

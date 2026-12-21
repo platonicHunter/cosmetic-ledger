@@ -1,12 +1,20 @@
 import { redirect } from "next/navigation";
-import { getCurrentUser } from "@/lib/auth";
+import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getTodayYangonISO } from "@/lib/date";
 import DashboardClient from "@/components/dashboard/DashboardClient";
 
 export default async function DashboardHomePage() {
-  const user = await getCurrentUser();
-  if (!user) redirect("/login");
+  const user = await getSessionUser();
+  if (!user) redirect("/api/auth/clear-session");
+  const isLocked =
+    !user.isActive ||
+    (user.role === "USER" &&
+      Boolean(
+        user.subscriptionEndsAt &&
+        user.subscriptionEndsAt < getTodayYangonISO(),
+      ));
+  if (isLocked) return null;
 
   const todayISO = getTodayYangonISO();
   const monthPrefix = todayISO.slice(0, 7);
@@ -43,9 +51,11 @@ export default async function DashboardHomePage() {
       }),
     ]);
 
-    const totalFee = managedUsers.reduce((s, u) => s + u.monthlyFee, 0);
     const totalPaid = managedUsers.reduce((s, u) => s + u.paidAmount, 0);
-    const totalDue = Math.max(0, totalFee - totalPaid);
+    const totalDue = managedUsers.reduce(
+      (s, u) => s + Math.max(0, u.monthlyFee - u.paidAmount),
+      0,
+    );
 
     const thisMonthSaasRevenue = subscriptionPayments
       .filter((p) => p.paidDate.startsWith(monthPrefix))
@@ -59,7 +69,7 @@ export default async function DashboardHomePage() {
 
     const expiringShops = managedUsers
       .filter((u) => {
-        if (!u.subscriptionEndsAt) return false;
+        if (!u.isActive || !u.subscriptionEndsAt) return false;
         const diffDays = Math.round(
           (Date.parse(`${u.subscriptionEndsAt}T00:00:00Z`) -
             Date.parse(`${todayISO}T00:00:00Z`)) /
@@ -139,7 +149,9 @@ export default async function DashboardHomePage() {
         orderDate: { startsWith: monthPrefix },
       },
       include: {
-        items: { select: { quantity: true, returnedQty: true, unitCost: true } },
+        items: {
+          select: { quantity: true, returnedQty: true, unitCost: true },
+        },
         _count: { select: { payments: { where: { deletedAt: null } } } },
       },
     }),
@@ -290,38 +302,43 @@ export default async function DashboardHomePage() {
     }
   }
 
-  // All-time Customer Receivable Due
-  const activeCustomerIds = new Set(customers.map((c) => c.id));
-  const custOpening = customers.reduce((s, c) => s + c.openingBalance, 0);
-  const custOrdered = allOrdersForDue
-    .filter((o) => activeCustomerIds.has(o.customerId))
-    .reduce((s, o) => s + o.totalAmount, 0);
-  const custLegacyPaid = allOrdersForDue
-    .filter(
-      (o) =>
-        activeCustomerIds.has(o.customerId) &&
-        o._count.payments === 0 &&
-        o.paidAmount > 0,
-    )
-    .reduce((s, o) => s + o.paidAmount, 0);
-  const custLoggedPaid = allCustomerPayments
-    .filter((p) => activeCustomerIds.has(p.customerId))
-    .reduce((s, p) => s + (p._sum.amount ?? 0), 0);
-  const totalCustomerReceivable = Math.max(
-    0,
-    custOpening + custOrdered - (custLegacyPaid + custLoggedPaid),
+  // All-time Customer Receivable Due (summed per customer so advance credits don't mask dues)
+  const custOrderedMap = new Map<string, number>();
+  const custLegacyPaidMap = new Map<string, number>();
+  for (const o of allOrdersForDue) {
+    custOrderedMap.set(
+      o.customerId,
+      (custOrderedMap.get(o.customerId) ?? 0) + o.totalAmount,
+    );
+    if (o._count.payments === 0 && o.paidAmount > 0) {
+      custLegacyPaidMap.set(
+        o.customerId,
+        (custLegacyPaidMap.get(o.customerId) ?? 0) + o.paidAmount,
+      );
+    }
+  }
+  const custLoggedPaidMap = new Map(
+    allCustomerPayments.map((p) => [p.customerId, p._sum.amount ?? 0]),
   );
+  const totalCustomerReceivable = customers.reduce((sum, c) => {
+    const ordered = custOrderedMap.get(c.id) ?? 0;
+    const paid =
+      (custLoggedPaidMap.get(c.id) ?? 0) + (custLegacyPaidMap.get(c.id) ?? 0);
+    return sum + Math.max(0, c.openingBalance + ordered - paid);
+  }, 0);
 
-  // All-time Supplier Payable Due
-  const activeSupplierIds = new Set(suppliers.map((s) => s.id));
-  const supOpening = suppliers.reduce((s, sup) => s + sup.openingBalance, 0);
-  const supPurchased = allStockInsForDue
-    .filter((si) => activeSupplierIds.has(si.supplierId))
-    .reduce((s, si) => s + (si._sum.totalCost ?? 0), 0);
-  const supPaid = allSupplierPayments
-    .filter((sp) => activeSupplierIds.has(sp.supplierId))
-    .reduce((s, sp) => s + (sp._sum.amount ?? 0), 0);
-  const totalSupplierPayable = Math.max(0, supOpening + supPurchased - supPaid);
+  // All-time Supplier Payable Due (summed per supplier so advance credits don't mask dues)
+  const supPurchasedMap = new Map(
+    allStockInsForDue.map((si) => [si.supplierId, si._sum.totalCost ?? 0]),
+  );
+  const supPaidMap = new Map(
+    allSupplierPayments.map((sp) => [sp.supplierId, sp._sum.amount ?? 0]),
+  );
+  const totalSupplierPayable = suppliers.reduce((sum, sup) => {
+    const purchased = supPurchasedMap.get(sup.id) ?? 0;
+    const paid = supPaidMap.get(sup.id) ?? 0;
+    return sum + Math.max(0, sup.openingBalance + purchased - paid);
+  }, 0);
 
   // Low stock calculation
   const inMap = new Map(

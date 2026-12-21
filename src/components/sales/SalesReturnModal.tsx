@@ -50,7 +50,6 @@ export default function SalesReturnModal({
   const [qtyMap, setQtyMap] = useState<Record<string, number>>({});
   const [isPending, startTransition] = useTransition();
 
-  // Order ပြောင်းတိုင်း Return qty နှင့် Note ကို အလိုအလျောက် reset လုပ်ရန်
   const currentOrderId = order?.id ?? null;
   if (currentOrderId !== prevOrderId) {
     setPrevOrderId(currentOrderId);
@@ -75,9 +74,19 @@ export default function SalesReturnModal({
     .filter((l) => l.quantity > 0);
 
   const returnTotal = selectedLines.reduce((s, l) => s + l.total, 0);
+  const ratio =
+    order.subtotal > 0 ? Math.min(1, returnTotal / order.subtotal) : 0;
+  const discountAdj = Math.min(
+    order.discount,
+    Math.round(order.discount * ratio),
+  );
+  const netReturnValue = Math.max(0, returnTotal - discountAdj);
   const unpaidBefore = Math.max(0, order.totalAmount - order.paidAmount);
-  const creditReduced = Math.min(unpaidBefore, returnTotal);
-  const cashRefund = Math.max(0, returnTotal - creditReduced);
+  const creditReduced = Math.min(unpaidBefore, netReturnValue);
+  const cashRefund = Math.min(
+    order.paidAmount,
+    Math.max(0, netReturnValue - creditReduced),
+  );
   const cleanNote = note.trim();
   const isFormValid = returnTotal > 0 && cleanNote.length >= 2;
 
@@ -209,7 +218,6 @@ export default function SalesReturnModal({
             })}
           </div>
 
-          {/* Quick Reason Presets */}
           <div className="space-y-1.5">
             <label className="block text-xs font-semibold text-slate-300">
               {isMy
@@ -281,12 +289,30 @@ export default function SalesReturnModal({
           )}
 
           <div className="rounded-2xl bg-[#0E111B] border border-[#2B324B] p-4 space-y-2 text-xs">
-            <div className="flex justify-between text-slate-300 font-semibold">
+            <div className="flex justify-between text-slate-400">
+              <span>{isMy ? "ပစ္စည်းတန်ဖိုး" : "Returned Items Subtotal"}</span>
+              <span className="font-mono text-slate-200">
+                {formatMMK(returnTotal)}
+              </span>
+            </div>
+            {discountAdj > 0 && (
+              <div className="flex justify-between text-slate-400">
+                <span>
+                  {isMy
+                    ? "လျှော့ဈေး အချိုးကျနုတ်"
+                    : "Prorated Discount Adjustment"}
+                </span>
+                <span className="font-mono text-rose-300">
+                  -{formatMMK(discountAdj)}
+                </span>
+              </div>
+            )}
+            <div className="flex justify-between text-slate-200 font-semibold pt-1.5 border-t border-[#252B42]">
               <span>
-                {isMy ? "ပြန်သွင်းတန်ဖိုး စုစုပေါင်း" : "Total Return Value"}
+                {isMy ? "ပြန်သွင်းတန်ဖိုး စုစုပေါင်း" : "Net Return Value"}
               </span>
               <span className="font-mono text-white">
-                {formatMMK(returnTotal)}
+                {formatMMK(netReturnValue)}
               </span>
             </div>
             {creditReduced > 0 && (
