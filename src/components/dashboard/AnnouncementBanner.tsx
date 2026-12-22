@@ -1,11 +1,11 @@
 "use client";
 
-<<<<<<< HEAD
-import { useState, useEffect, useCallback } from "react";
-=======
+
+
+
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
->>>>>>> eb283a3fd75b04556b4bab34784d92b1c50c11c1
+
 import { useLanguage } from "@/lib/i18n";
 import { formatMMK } from "@/lib/constants";
 import { Sparkles, Megaphone, AlertTriangle, BellRing, X } from "lucide-react";
@@ -30,14 +30,11 @@ function getYangonTodayISO(): string {
   return `${y}-${m}-${d}`;
 }
 
-<<<<<<< HEAD
-function calcDaysLeft(endsAt: string | null | undefined, todayISO: string): number | null {
-=======
+
 function calcDaysLeft(
   endsAt: string | null | undefined,
   todayISO: string,
 ): number | null {
->>>>>>> eb283a3fd75b04556b4bab34784d92b1c50c11c1
   if (!endsAt || !/^\d{4}-\d{2}-\d{2}$/.test(endsAt)) return null;
   const endMs = Date.parse(`${endsAt}T00:00:00Z`);
   const todayMs = Date.parse(`${todayISO}T00:00:00Z`);
@@ -54,10 +51,10 @@ export default function AnnouncementBanner({
   billingDue: number;
   subscriptionEndsAt?: string | null;
 }) {
-<<<<<<< HEAD
-=======
+
+
   const router = useRouter();
->>>>>>> eb283a3fd75b04556b4bab34784d92b1c50c11c1
+
   const { lang } = useLanguage();
   const isMy = lang === "my";
 
@@ -135,10 +132,7 @@ export default function AnnouncementBanner({
     billingDue > 0 || (daysLeft !== null && daysLeft <= 7);
   const isUrgent = daysLeft !== null && daysLeft <= 7;
 
-<<<<<<< HEAD
-  // စာသားအသစ် ပြင်ပို့လိုက်ရင် အရင်ပိတ်ထားဖူးတဲ့ Banner ပြန်ပေါ်လာစေရန် id + message ဖြင့် မှတ်ထားသည်
-=======
->>>>>>> eb283a3fd75b04556b4bab34784d92b1c50c11c1
+
   const visibleBanners = banners.filter(
     (b) => !dismissedKeys.includes(`${b.id}:${b.message}`),
   );
@@ -282,12 +276,9 @@ export default function AnnouncementBanner({
                     <span className="font-mono text-white">
                       {subscriptionEndsAt}
                     </span>
-<<<<<<< HEAD
                     ) — အကောင့်ယာယီမပိတ်စေရန် Admin သို့
                     ဆက်သွယ်ပေးသွင်းပေးပါ။
-=======
-                    ) — အကောင့်ယာယီမပိတ်စေရန် Admin သို့ ဆက်သွယ်ပေးသွင်းပေးပါ။
->>>>>>> eb283a3fd75b04556b4bab34784d92b1c50c11c1
+
                   </>
                 ) : (
                   <>
