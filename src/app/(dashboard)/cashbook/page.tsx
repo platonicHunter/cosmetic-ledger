@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getCurrentUser } from "@/lib/auth";
+import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getTodayYangonISO } from "@/lib/date";
 import { PAYMENT_METHODS, type PaymentMethodValue } from "@/lib/constants";
@@ -10,13 +10,22 @@ import CashbookClient, {
 } from "@/components/cashbook/CashbookClient";
 
 export default async function CashbookPage() {
-  const user = await getCurrentUser();
-  if (!user) redirect("/login");
+  const user = await getSessionUser();
+  if (!user) redirect("/api/auth/clear-session");
+  const isLocked =
+    !user.isActive ||
+    (user.role === "USER" &&
+      Boolean(
+        user.subscriptionEndsAt &&
+        user.subscriptionEndsAt < getTodayYangonISO(),
+      ));
+  if (isLocked) return null;
 
   const todayISO = getTodayYangonISO();
 
   const [
-    custPaySums,
+    custPayInSums,
+    custPayRefundSums,
     legacyOrderSums,
     supPaySums,
     expenseSums,
@@ -32,7 +41,12 @@ export default async function CashbookPage() {
     // 1. DB-level Aggregations for Wallet Balances
     prisma.customerPayment.groupBy({
       by: ["paymentMethod"],
-      where: { userId: user.id, deletedAt: null },
+      where: { userId: user.id, deletedAt: null, amount: { gt: 0 } },
+      _sum: { amount: true },
+    }),
+    prisma.customerPayment.groupBy({
+      by: ["paymentMethod"],
+      where: { userId: user.id, deletedAt: null, amount: { lt: 0 } },
       _sum: { amount: true },
     }),
     prisma.order.groupBy({
@@ -123,7 +137,7 @@ export default async function CashbookPage() {
     outTotals.set(pm.value, 0);
   }
 
-  for (const row of custPaySums) {
+  for (const row of custPayInSums) {
     const m = row.paymentMethod as PaymentMethodValue;
     inTotals.set(m, (inTotals.get(m) ?? 0) + (row._sum.amount ?? 0));
   }
@@ -138,6 +152,10 @@ export default async function CashbookPage() {
     inTotals.set(m, (inTotals.get(m) ?? 0) + (row._sum.amount ?? 0));
   }
 
+  for (const row of custPayRefundSums) {
+    const m = row.paymentMethod as PaymentMethodValue;
+    outTotals.set(m, (outTotals.get(m) ?? 0) + Math.abs(row._sum.amount ?? 0));
+  }
   for (const row of supPaySums) {
     const m = row.paymentMethod as PaymentMethodValue;
     outTotals.set(m, (outTotals.get(m) ?? 0) + (row._sum.amount ?? 0));
@@ -156,16 +174,19 @@ export default async function CashbookPage() {
 
   for (const cp of customerPayments) {
     const m = cp.paymentMethod as PaymentMethodValue;
+    const isRefund = cp.amount < 0;
     rows.push({
       id: `cp-${cp.id}`,
       rawId: cp.id,
       date: cp.date,
       createdAt: cp.createdAt.toISOString(),
-      kind: "CUSTOMER_IN",
-      label: `Received from ${cp.customer.name}`,
-      fromMethod: null,
-      toMethod: m,
-      amount: cp.amount,
+      kind: isRefund ? "REFUND_OUT" : "CUSTOMER_IN",
+      label: isRefund
+        ? `Refunded to ${cp.customer.name}`
+        : `Received from ${cp.customer.name}`,
+      fromMethod: isRefund ? m : null,
+      toMethod: isRefund ? null : m,
+      amount: Math.abs(cp.amount),
       note: cp.note,
       canVoid: false,
     });

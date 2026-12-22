@@ -274,9 +274,9 @@ export async function deleteCustomerPaymentAction(paymentId: string) {
           },
         });
         if (order) {
-          const remainingPaid = order.payments.reduce(
-            (s, p) => s + p.amount,
+          const remainingPaid = Math.max(
             0,
+            order.payments.reduce((s, p) => s + p.amount, 0),
           );
           const status: "PAID" | "PARTIAL" | "UNPAID" =
             remainingPaid >= order.totalAmount

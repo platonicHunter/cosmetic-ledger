@@ -135,6 +135,19 @@ export async function createProductAction(
       await assertDateUnlocked(user.id, parsed.data.date);
     }
 
+    if (parsed.data.categoryId) {
+      const cat = await prisma.productCategory.findFirst({
+        where: {
+          id: parsed.data.categoryId,
+          OR: [{ userId: user.id }, { userId: null }],
+        },
+        select: { id: true },
+      });
+      if (!cat) {
+        return { error: "Selected category not found" };
+      }
+    }
+
     if (parsed.data.barcode) {
       const dupBarcode = await prisma.product.findFirst({
         where: { userId: user.id, barcode: parsed.data.barcode },
@@ -228,6 +241,19 @@ export async function updateProductAction(
   });
   if (!existing) return { error: "Product not found" };
 
+  if (parsed.data.categoryId) {
+    const cat = await prisma.productCategory.findFirst({
+      where: {
+        id: parsed.data.categoryId,
+        OR: [{ userId: user.id }, { userId: null }],
+      },
+      select: { id: true },
+    });
+    if (!cat) {
+      return { error: "Selected category not found" };
+    }
+  }
+
   if (parsed.data.barcode) {
     const dupBarcode = await prisma.product.findFirst({
       where: {
@@ -287,10 +313,10 @@ export async function deleteProductAction(productId: string) {
     include: {
       _count: {
         select: {
-          orderItems: { where: { order: { deletedAt: null } } },
-          stockIns: { where: { deletedAt: null } },
+          orderItems: true,
+          stockIns: true,
           adjustments: {
-            where: { deletedAt: null, reason: { not: "OPENING_STOCK" } },
+            where: { reason: { not: "OPENING_STOCK" } },
           },
         },
       },
@@ -309,12 +335,19 @@ export async function deleteProductAction(productId: string) {
     };
   }
 
-  await prisma.$transaction(async (tx) => {
-    await tx.stockAdjustment.deleteMany({
-      where: { productId, userId: user.id },
+  try {
+    await prisma.$transaction(async (tx) => {
+      await tx.stockAdjustment.deleteMany({
+        where: { productId, userId: user.id },
+      });
+      await tx.product.delete({ where: { id: productId } });
     });
-    await tx.product.delete({ where: { id: productId } });
-  });
+  } catch {
+    return {
+      error:
+        "မှတ်တမ်းဟောင်းများ ချိတ်ဆက်ထားသောကြောင့် ဖျက်၍မရပါ — Archive လုပ်ထားနိုင်ပါသည်",
+    };
+  }
 
   revalidateInventoryPaths();
   return { success: true };
@@ -345,10 +378,17 @@ export async function createStockInAction(
     await assertDateUnlocked(user.id, parsed.data.date);
 
     await prisma.$transaction(async (tx) => {
-      const product = await tx.product.findFirst({
-        where: { id: parsed.data.productId, userId: user.id },
-      });
+      const [product, supplier] = await Promise.all([
+        tx.product.findFirst({
+          where: { id: parsed.data.productId, userId: user.id },
+        }),
+        tx.supplier.findFirst({
+          where: { id: parsed.data.supplierId, userId: user.id },
+          select: { id: true },
+        }),
+      ]);
       if (!product) throw new Error("Product not found");
+      if (!supplier) throw new Error("Supplier not found");
 
       const [inSum, adjSum, soldSum] = await Promise.all([
         tx.stockIn.aggregate({
@@ -390,7 +430,7 @@ export async function createStockInAction(
       await tx.stockIn.create({
         data: {
           userId: user.id,
-          supplierId: parsed.data.supplierId,
+          supplierId: supplier.id,
           productId: product.id,
           date: parsed.data.date,
           quantity: newQty,
@@ -478,6 +518,12 @@ export async function createStockAdjustmentAction(
   try {
     await assertDateUnlocked(user.id, parsed.data.date);
 
+    const product = await prisma.product.findFirst({
+      where: { id: parsed.data.productId, userId: user.id },
+      select: { id: true },
+    });
+    if (!product) return { error: "Product not found" };
+
     const signedQty =
       parsed.data.reason === "DAMAGED" ||
       parsed.data.reason === "EXPIRED" ||
@@ -488,7 +534,7 @@ export async function createStockAdjustmentAction(
     await prisma.stockAdjustment.create({
       data: {
         userId: user.id,
-        productId: parsed.data.productId,
+        productId: product.id,
         date: parsed.data.date,
         quantity: signedQty,
         reason: parsed.data.reason,

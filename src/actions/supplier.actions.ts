@@ -182,5 +182,6 @@ export async function deleteSupplierPaymentAction(paymentId: string) {
   revalidatePath("/suppliers");
   revalidatePath(`/suppliers/${payment.supplierId}`);
   revalidatePath("/cashbook");
+  revalidatePath("/");
   return { success: true };
 }

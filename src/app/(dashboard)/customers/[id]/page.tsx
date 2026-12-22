@@ -1,5 +1,5 @@
 import { notFound, redirect } from "next/navigation";
-import { getCurrentUser } from "@/lib/auth";
+import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getTodayYangonISO } from "@/lib/date";
 import CustomerDetailClient from "@/components/customers/CustomerDetailClient";
@@ -9,8 +9,16 @@ export default async function CustomerDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const user = await getCurrentUser();
-  if (!user) redirect("/login");
+  const user = await getSessionUser();
+  if (!user) redirect("/api/auth/clear-session");
+  const isLocked =
+    !user.isActive ||
+    (user.role === "USER" &&
+      Boolean(
+        user.subscriptionEndsAt &&
+        user.subscriptionEndsAt < getTodayYangonISO(),
+      ));
+  if (isLocked) return null;
 
   const { id } = await params;
 
@@ -55,7 +63,12 @@ export default async function CustomerDetailPage({
         note: o.note,
         hasLinkedPayments: o._count.payments > 0,
         itemsSummary: o.items
-          .map((it) => `${it.product.name} ×${it.quantity}`)
+          .map((it) => {
+            const netQty = Math.max(0, it.quantity - it.returnedQty);
+            return it.returnedQty > 0
+              ? `${it.product.name} ×${netQty} (-${it.returnedQty})`
+              : `${it.product.name} ×${netQty}`;
+          })
           .join(", "),
       }))}
       payments={customer.payments.map((p) => ({
