@@ -6,7 +6,7 @@ import DashboardClient from "@/components/dashboard/DashboardClient";
 
 export default async function DashboardHomePage() {
   const user = await getCurrentUser();
-  if (!user) redirect("/login");
+  if (!user) redirect("/");
 
   const todayISO = getTodayYangonISO();
   const monthPrefix = todayISO.slice(0, 7);

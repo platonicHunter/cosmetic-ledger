@@ -17,6 +17,7 @@ export default async function DashboardLayout({
   if (!user) redirect("/login");
 
   let billingDue = 0;
+  let subscriptionEndsAt: string | null = null;
   let initialBanners: BannerItem[] = [];
 
   if (user.role === "USER") {
@@ -100,6 +101,7 @@ export default async function DashboardLayout({
       0,
       (dbUser?.monthlyFee ?? 0) - (dbUser?.paidAmount ?? 0)
     );
+    subscriptionEndsAt = dbUser?.subscriptionEndsAt ?? null;
     initialBanners = announcements.map((a) => ({
       id: a.id,
       message: a.message,
@@ -115,6 +117,7 @@ export default async function DashboardLayout({
           <AnnouncementBanner
             billingDue={billingDue}
             banners={initialBanners}
+            subscriptionEndsAt={subscriptionEndsAt}
           />
         </div>
       )}
