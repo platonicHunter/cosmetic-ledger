@@ -1,11 +1,12 @@
 import { redirect } from "next/navigation";
-import {  getSessionUser } from "@/lib/auth";
+import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getTodayYangonISO } from "@/lib/date";
 import SalesClient, {
   type SaleOrderRow,
   type SellableProduct,
 } from "@/components/sales/SalesClient";
+import type { VoidedSaleOrderRow } from "@/components/sales/types";
 
 export default async function SalesPage() {
   const user = await getSessionUser();
@@ -15,13 +16,14 @@ export default async function SalesPage() {
     (user.role === "USER" &&
       Boolean(
         user.subscriptionEndsAt &&
-        user.subscriptionEndsAt < getTodayYangonISO(),
+          user.subscriptionEndsAt < getTodayYangonISO(),
       ));
   if (isLocked) return null;
 
   const [
     dbUser,
     orders,
+    voidedOrdersRaw,
     products,
     customers,
     stockInSums,
@@ -40,6 +42,17 @@ export default async function SalesPage() {
     prisma.order.findMany({
       where: { userId: user.id, deletedAt: null },
       orderBy: [{ orderDate: "desc" }, { createdAt: "desc" }],
+      take: 100,
+      include: {
+        customer: { select: { id: true, name: true } },
+        items: {
+          include: { product: { select: { name: true, unit: true } } },
+        },
+      },
+    }),
+    prisma.order.findMany({
+      where: { userId: user.id, deletedAt: { not: null } },
+      orderBy: [{ deletedAt: "desc" }, { createdAt: "desc" }],
       take: 100,
       include: {
         customer: { select: { id: true, name: true } },
@@ -135,9 +148,40 @@ export default async function SalesPage() {
     };
   });
 
+  const voidedOrders: VoidedSaleOrderRow[] = voidedOrdersRaw.map((o) => ({
+    id: o.id,
+    orderDate: o.orderDate,
+    deletedAt: (o.deletedAt ?? o.createdAt).toISOString(),
+    voidReason: o.voidReason ?? null,
+    customerId: o.customer.id,
+    customerName: o.customer.name,
+    subtotal: o.subtotal,
+    discount: o.discount,
+    deliveryFee: o.deliveryFee,
+    totalAmount: o.totalAmount,
+    paidAmount: o.paidAmount,
+    status: o.status,
+    paymentMethod: o.paymentMethod,
+    note: o.note,
+    items: o.items.map((it) => {
+      const netQty = Math.max(0, it.quantity - it.returnedQty);
+      return {
+        id: it.id,
+        productId: it.productId,
+        productName: it.product.name,
+        unit: it.product.unit || "pcs",
+        quantity: it.quantity,
+        returnedQty: it.returnedQty,
+        unitPrice: it.unitPrice,
+        total: netQty * it.unitPrice,
+      };
+    }),
+  }));
+
   return (
     <SalesClient
       orders={saleRows}
+      voidedOrders={voidedOrders}
       products={sellableProducts}
       customers={customers}
       shopInfo={{

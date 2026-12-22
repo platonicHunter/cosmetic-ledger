@@ -31,8 +31,8 @@ import {
   getPaymentMethodMeta,
   type PaymentMethodValue,
 } from "@/lib/constants";
-import { formatDateShort } from "@/lib/date";
-import { ArrowLeft, Pencil, Wallet, Trash2, Phone } from "lucide-react";
+import { formatDateShort, formatDateTime } from "@/lib/date";
+import { ArrowLeft, Pencil, Wallet, Trash2, Phone, Ban } from "lucide-react";
 
 type OrderRow = {
   id: string;
@@ -44,6 +44,16 @@ type OrderRow = {
   note: string | null;
   itemsSummary: string;
   hasLinkedPayments: boolean;
+};
+
+type VoidedOrderRow = {
+  id: string;
+  date: string;
+  deletedAt: string;
+  voidReason: string | null;
+  totalAmount: number;
+  paidAmount: number;
+  itemsSummary: string;
 };
 
 type PaymentRow = {
@@ -73,6 +83,7 @@ type LedgerEntry = {
 export default function CustomerDetailClient({
   customer,
   orders,
+  voidedOrders = [],
   payments,
   todayISO,
 }: {
@@ -84,6 +95,7 @@ export default function CustomerDetailClient({
     note: string | null;
   };
   orders: OrderRow[];
+  voidedOrders?: VoidedOrderRow[];
   payments: PaymentRow[];
   todayISO: string;
 }) {
@@ -113,7 +125,7 @@ export default function CustomerDetailClient({
   const totalPaid = payments.reduce((s, p) => s + p.amount, 0) + legacyPaid;
   const balanceDue = customer.openingBalance + totalOrdered - totalPaid;
 
-  // Build chronological timeline for running balance
+  // Build chronological timeline for running balance (active records only)
   const rawEvents: Omit<LedgerEntry, "runningBalance">[] = [];
 
   if (customer.openingBalance > 0) {
@@ -323,15 +335,15 @@ export default function CustomerDetailClient({
         </Card>
       </div>
 
-      {/* Tabs: Timeline / Orders / Payments */}
+      {/* Tabs: Timeline / Orders / Payments / Voided */}
       <Tabs
         defaultValue="timeline"
         className="space-y-4 animate-fade-up delay-150"
       >
-        <TabsList className="bg-[#111420] border border-[#262C42] rounded-2xl p-1 h-auto">
+        <TabsList className="bg-[#111420] border border-[#262C42] rounded-2xl p-1 h-auto max-w-full overflow-x-auto no-scrollbar justify-start">
           <TabsTrigger
             value="timeline"
-            className="rounded-xl text-xs px-4 py-2 data-[state=active]:bg-[#1D2338] data-[state=active]:text-white"
+            className="rounded-xl text-xs px-3.5 py-2 data-[state=active]:bg-[#1D2338] data-[state=active]:text-white"
           >
             {isMy
               ? `နေ့စဉ် စာရင်းရှင်းတမ်း (${timeline.length})`
@@ -339,7 +351,7 @@ export default function CustomerDetailClient({
           </TabsTrigger>
           <TabsTrigger
             value="orders"
-            className="rounded-xl text-xs px-4 py-2 data-[state=active]:bg-[#1D2338] data-[state=active]:text-white"
+            className="rounded-xl text-xs px-3.5 py-2 data-[state=active]:bg-[#1D2338] data-[state=active]:text-white"
           >
             {isMy
               ? `အရောင်းဘောင်ချာများ (${orders.length})`
@@ -347,11 +359,19 @@ export default function CustomerDetailClient({
           </TabsTrigger>
           <TabsTrigger
             value="payments"
-            className="rounded-xl text-xs px-4 py-2 data-[state=active]:bg-[#1D2338] data-[state=active]:text-white"
+            className="rounded-xl text-xs px-3.5 py-2 data-[state=active]:bg-[#1D2338] data-[state=active]:text-white"
           >
             {isMy
               ? `ငွေပေးချေမှုများ (${payments.length})`
               : `Payments (${payments.length})`}
+          </TabsTrigger>
+          <TabsTrigger
+            value="voided"
+            className="rounded-xl text-xs px-3.5 py-2 text-rose-300/80 data-[state=active]:bg-rose-500/20 data-[state=active]:text-rose-200"
+          >
+            {isMy
+              ? `ပယ်ဖျက်ပြီး (${voidedOrders.length})`
+              : `Voided (${voidedOrders.length})`}
           </TabsTrigger>
         </TabsList>
 
@@ -564,6 +584,79 @@ export default function CustomerDetailClient({
                   </Card>
                 );
               })
+            )}
+          </div>
+        </TabsContent>
+
+        {/* Tab 4: Voided Vouchers Audit History */}
+        <TabsContent value="voided">
+          <div className="space-y-2.5">
+            {voidedOrders.length === 0 ? (
+              <Card className="bg-[#171B2B] border-[#2C334D] rounded-3xl">
+                <CardContent className="p-8 text-center text-sm text-slate-400">
+                  {isMy
+                    ? "ဤဝယ်သူအတွက် ပယ်ဖျက်ထားသော ဘောင်ချာ မရှိပါ။"
+                    : "No voided vouchers for this customer."}
+                </CardContent>
+              </Card>
+            ) : (
+              voidedOrders.map((vo) => (
+                <Card
+                  key={vo.id}
+                  className="bg-[#151826] border-rose-500/30 rounded-2xl"
+                >
+                  <CardContent className="p-4 space-y-2.5">
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs font-bold text-slate-400 line-through">
+                            #{vo.id.slice(-6).toUpperCase()}
+                          </span>
+                          <Badge
+                            variant="outline"
+                            className="text-[10px] bg-rose-500/15 text-rose-300 border-rose-500/40"
+                          >
+                            {isMy ? "ပယ်ဖျက်ပြီး" : "VOIDED"}
+                          </Badge>
+                          <span className="text-xs text-slate-400">
+                            {formatDateShort(vo.date)}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-400">
+                          {vo.itemsSummary}
+                        </p>
+                      </div>
+
+                      <div className="text-right font-mono shrink-0">
+                        <p className="font-bold text-sm text-slate-400 line-through">
+                          {formatMMK(vo.totalAmount)}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          {isMy ? "မူလပေးငွေ" : "Paid"}:{" "}
+                          {formatMMK(vo.paidAmount)}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs flex items-start gap-2">
+                      <Ban className="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5" />
+                      <div className="space-y-0.5 min-w-0">
+                        <p className="text-rose-100 break-words">
+                          <span className="font-semibold text-rose-300 mr-1">
+                            {isMy ? "အကြောင်းအရင်း:" : "Void Reason:"}
+                          </span>
+                          {vo.voidReason ||
+                            (isMy ? "မှတ်ချက်မပါရှိပါ" : "No reason recorded")}
+                        </p>
+                        <p className="text-[10px] text-slate-400">
+                          {isMy ? "ပယ်ဖျက်ချိန်" : "Voided"}:{" "}
+                          {formatDateTime(vo.deletedAt)}
+                        </p>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              ))
             )}
           </div>
         </TabsContent>

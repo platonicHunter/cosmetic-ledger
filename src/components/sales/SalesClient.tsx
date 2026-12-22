@@ -12,24 +12,44 @@ import ReceiptVoucherModal, {
 import SalesReturnModal from "@/components/sales/SalesReturnModal";
 import VoidSaleDrawer from "@/components/sales/VoidSaleDrawer";
 import SalesListView from "./SalesListView";
+import VoidedSalesListView from "./VoidedSalesListView";
 import NewSaleDrawer from "./NewSaleDrawer";
-import type { CustomerOption, SaleOrderRow, SellableProduct } from "./types";
+import type {
+  CustomerOption,
+  SaleOrderRow,
+  SellableProduct,
+  VoidedSaleOrderRow,
+} from "./types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { formatMMK } from "@/lib/constants";
-import { Plus, TrendingUp, Search, Wallet, CheckCircle2 } from "lucide-react";
+import {
+  Plus,
+  TrendingUp,
+  Search,
+  Wallet,
+  CheckCircle2,
+  Ban,
+} from "lucide-react";
 
-export type { SaleOrderRow, SellableProduct } from "./types";
+export type { SaleOrderRow, SellableProduct, VoidedSaleOrderRow } from "./types";
+
+function getYangonDateISO(isoString: string): string {
+  const dt = new Date(new Date(isoString).getTime() + 6.5 * 60 * 60 * 1000);
+  return dt.toISOString().slice(0, 10);
+}
 
 export default function SalesClient({
   orders,
+  voidedOrders = [],
   products,
   customers = [],
   shopInfo,
   todayISO,
 }: {
   orders: SaleOrderRow[];
+  voidedOrders?: VoidedSaleOrderRow[];
   products: SellableProduct[];
   customers?: CustomerOption[];
   shopInfo?: ShopReceiptInfo;
@@ -49,7 +69,7 @@ export default function SalesClient({
     "MONTH",
   );
   const [statusFilter, setStatusFilter] = useState<
-    "ALL" | "PAID" | "PARTIAL" | "UNPAID"
+    "ALL" | "PAID" | "PARTIAL" | "UNPAID" | "VOIDED"
   >("ALL");
 
   // Modals & Drawers
@@ -76,6 +96,36 @@ export default function SalesClient({
     return true;
   });
 
+  const dateAndSearchVoided = voidedOrders.filter((o) => {
+    const voidedDateISO = getYangonDateISO(o.deletedAt);
+    if (
+      dateFilter === "TODAY" &&
+      o.orderDate !== todayISO &&
+      voidedDateISO !== todayISO
+    ) {
+      return false;
+    }
+    if (
+      dateFilter === "MONTH" &&
+      !o.orderDate.startsWith(currentMonth) &&
+      !voidedDateISO.startsWith(currentMonth)
+    ) {
+      return false;
+    }
+    if (search.trim()) {
+      const q = search.trim().toLowerCase();
+      const matchCustomer = o.customerName.toLowerCase().includes(q);
+      const matchVoucher = o.id.slice(-6).toLowerCase().includes(q);
+      const matchReason = (o.voidReason ?? "").toLowerCase().includes(q);
+      const matchItem = o.items.some((it) =>
+        it.productName.toLowerCase().includes(q),
+      );
+      return matchCustomer || matchVoucher || matchReason || matchItem;
+    }
+    return true;
+  });
+
+  // Active-only KPI totals (never mix voided orders into revenue/profit)
   const periodTotalSales = dateAndSearchOrders.reduce(
     (s, o) => s + o.totalAmount,
     0,
@@ -87,14 +137,24 @@ export default function SalesClient({
   );
   const periodProfit = dateAndSearchOrders.reduce((s, o) => s + o.profit, 0);
 
-  const filteredOrders = dateAndSearchOrders.filter((o) => {
-    if (statusFilter !== "ALL" && o.status !== statusFilter) return false;
-    return true;
-  });
+  const isVoidedTab = statusFilter === "VOIDED";
+  const filteredOrders = isVoidedTab
+    ? []
+    : dateAndSearchOrders.filter((o) => {
+        if (statusFilter !== "ALL" && o.status !== statusFilter) return false;
+        return true;
+      });
 
-  const totalPages = Math.max(1, Math.ceil(filteredOrders.length / pageSize));
+  const activeTotalItems = isVoidedTab
+    ? dateAndSearchVoided.length
+    : filteredOrders.length;
+  const totalPages = Math.max(1, Math.ceil(activeTotalItems / pageSize));
   const safePage = Math.min(page, totalPages);
   const paginatedOrders = filteredOrders.slice(
+    (safePage - 1) * pageSize,
+    safePage * pageSize,
+  );
+  const paginatedVoided = dateAndSearchVoided.slice(
     (safePage - 1) * pageSize,
     safePage * pageSize,
   );
@@ -109,8 +169,8 @@ export default function SalesClient({
           </h1>
           <p className="text-sm text-slate-400 mt-0.5">
             {isMy
-              ? "လက်ငင်းရငွေ၊ အကြွေးကျန်ငွေ၊ ပစ္စည်းပြန်သွင်းမှုနှင့် ဝယ်သူဘောင်ချာများ စီမံပါ"
-              : "Track collected cash, unpaid credit dues, returns, and customer vouchers"}
+              ? "လက်ငင်းရငွေ၊ အကြွေးကျန်ငွေ၊ ပစ္စည်းပြန်သွင်းမှု၊ ပယ်ဖျက်မှတ်တမ်းနှင့် ဘောင်ချာများ စီမံပါ"
+              : "Track collected cash, unpaid credit dues, returns, voided logs, and vouchers"}
           </p>
         </div>
 
@@ -232,8 +292,8 @@ export default function SalesClient({
                 }}
                 placeholder={
                   isMy
-                    ? "ပစ္စည်း၊ ဝယ်သူ သို့မဟုတ် ဘောင်ချာနံပါတ်ရှာပါ..."
-                    : "Search item, buyer, or #voucher..."
+                    ? "ပစ္စည်း၊ ဝယ်သူ၊ #ဘောင်ချာ၊ အကြောင်းအရင်း ရှာပါ..."
+                    : "Search item, buyer, #voucher, or reason..."
                 }
                 className="pl-9 h-9 rounded-xl bg-[#171B2B] border-[#2C334D] text-slate-100 placeholder:text-slate-500"
               />
@@ -275,6 +335,10 @@ export default function SalesClient({
                     .length
                 })`,
               },
+              {
+                id: "VOIDED",
+                label: `${isMy ? "ပယ်ဖျက်ပြီး" : "Voided"} (${dateAndSearchVoided.length})`,
+              },
             ] as const
           ).map((st) => (
             <button
@@ -284,36 +348,43 @@ export default function SalesClient({
                 setStatusFilter(st.id);
                 setPage(1);
               }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all inline-flex items-center gap-1 ${
                 statusFilter === st.id
                   ? st.id === "UNPAID"
                     ? "bg-amber-500/20 text-amber-300 border-amber-500/45"
                     : st.id === "PAID"
                       ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/45"
                       : "bg-rose-500/20 text-rose-300 border-rose-500/45"
-                  : "bg-[#171B2B] text-slate-400 border-[#2C334D] hover:text-slate-200"
+                  : st.id === "VOIDED"
+                    ? "bg-[#171B2B] text-rose-300/80 border-rose-500/30 hover:text-rose-200 hover:border-rose-500/50"
+                    : "bg-[#171B2B] text-slate-400 border-[#2C334D] hover:text-slate-200"
               }`}
             >
-              {st.label}
+              {st.id === "VOIDED" && <Ban className="w-3 h-3" />}
+              <span>{st.label}</span>
             </button>
           ))}
         </div>
       </div>
 
-      {/* Orders List + Pagination */}
+      {/* Orders List (Active or Voided Audit View) + Pagination */}
       <div className="space-y-3 animate-fade-up delay-225">
-        <SalesListView
-          orders={paginatedOrders}
-          viewMode={viewMode}
-          onReturn={setReturnOrder}
-          onVoucher={setVoucherOrder}
-          onVoid={setVoidTarget}
-        />
+        {isVoidedTab ? (
+          <VoidedSalesListView orders={paginatedVoided} viewMode={viewMode} />
+        ) : (
+          <SalesListView
+            orders={paginatedOrders}
+            viewMode={viewMode}
+            onReturn={setReturnOrder}
+            onVoucher={setVoucherOrder}
+            onVoid={setVoidTarget}
+          />
+        )}
 
         <PaginationBar
           page={safePage}
           totalPages={totalPages}
-          totalItems={filteredOrders.length}
+          totalItems={activeTotalItems}
           pageSize={pageSize}
           onPageChange={setPage}
           onPageSizeChange={setPageSize}

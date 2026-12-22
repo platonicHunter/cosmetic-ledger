@@ -16,31 +16,43 @@ export default async function CustomerDetailPage({
     (user.role === "USER" &&
       Boolean(
         user.subscriptionEndsAt &&
-        user.subscriptionEndsAt < getTodayYangonISO(),
+          user.subscriptionEndsAt < getTodayYangonISO(),
       ));
   if (isLocked) return null;
 
   const { id } = await params;
 
-  const customer = await prisma.customer.findFirst({
-    where: { id, userId: user.id },
-    include: {
-      orders: {
-        where: { deletedAt: null },
-        orderBy: [{ orderDate: "desc" }, { createdAt: "desc" }],
-        include: {
-          items: {
-            include: { product: { select: { name: true } } },
+  const [customer, voidedOrdersRaw] = await Promise.all([
+    prisma.customer.findFirst({
+      where: { id, userId: user.id },
+      include: {
+        orders: {
+          where: { deletedAt: null },
+          orderBy: [{ orderDate: "desc" }, { createdAt: "desc" }],
+          include: {
+            items: {
+              include: { product: { select: { name: true } } },
+            },
+            _count: { select: { payments: { where: { deletedAt: null } } } },
           },
-          _count: { select: { payments: { where: { deletedAt: null } } } },
+        },
+        payments: {
+          where: { deletedAt: null },
+          orderBy: [{ date: "desc" }, { createdAt: "desc" }],
         },
       },
-      payments: {
-        where: { deletedAt: null },
-        orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+    }),
+    prisma.order.findMany({
+      where: { userId: user.id, customerId: id, deletedAt: { not: null } },
+      orderBy: [{ deletedAt: "desc" }, { createdAt: "desc" }],
+      take: 50,
+      include: {
+        items: {
+          include: { product: { select: { name: true } } },
+        },
       },
-    },
-  });
+    }),
+  ]);
 
   if (!customer) notFound();
 
@@ -62,6 +74,22 @@ export default async function CustomerDetailPage({
         status: o.status,
         note: o.note,
         hasLinkedPayments: o._count.payments > 0,
+        itemsSummary: o.items
+          .map((it) => {
+            const netQty = Math.max(0, it.quantity - it.returnedQty);
+            return it.returnedQty > 0
+              ? `${it.product.name} ×${netQty} (-${it.returnedQty})`
+              : `${it.product.name} ×${netQty}`;
+          })
+          .join(", "),
+      }))}
+      voidedOrders={voidedOrdersRaw.map((o) => ({
+        id: o.id,
+        date: o.orderDate,
+        deletedAt: (o.deletedAt ?? o.createdAt).toISOString(),
+        voidReason: o.voidReason ?? null,
+        totalAmount: o.totalAmount,
+        paidAmount: o.paidAmount,
         itemsSummary: o.items
           .map((it) => {
             const netQty = Math.max(0, it.quantity - it.returnedQty);
