@@ -549,27 +549,58 @@ export async function toggleCategoryActiveAction(categoryId: string) {
 }
 
 export async function deleteCategoryAction(categoryId: string) {
-  const admin = await requireAdmin();
-  const category = await prisma.productCategory.findUnique({
-    where: { id: categoryId },
-  });
-  if (!category) {
-    return { error: "Category not found" };
+  try {
+    const admin = await requireAdmin();
+    const category = await prisma.productCategory.findUnique({
+      where: { id: categoryId },
+      include: {
+        _count: { select: { products: true } },
+      },
+    });
+    if (!category) {
+      return { error: "Category not found" };
+    }
+
+    if (category.userId !== null) {
+      return { error: "Only global categories can be deleted here" };
+    }
+
+    if (category._count.products > 0) {
+      return {
+        error: `ဤ Category ထဲတွင် ပစ္စည်း ${category._count.products} မျိုး ချိတ်ဆက်ထားသောကြောင့် ဖျက်၍မရပါ — Hide လုပ်ထားနိုင်ပါသည်`,
+      };
+    }
+
+    await prisma.productCategory.delete({
+      where: { id: categoryId },
+    });
+
+    await logAdminAction(
+      admin,
+      "DELETE_CATEGORY",
+      category.name,
+      "Deleted category",
+    );
+
+    revalidatePath("/admin/categories");
+    revalidatePath("/products");
+    revalidatePath("/pos");
+    revalidatePath("/");
+    return { success: true };
+  } catch (err) {
+    if (
+      err &&
+      typeof err === "object" &&
+      "code" in err &&
+      (err as { code?: unknown }).code === "P2003"
+    ) {
+      return {
+        error:
+          "ဤ Category ထဲတွင် ပစ္စည်းများ ချိတ်ဆက်ထားသောကြောင့် ဖျက်၍မရပါ — Hide လုပ်ထားနိုင်ပါသည်",
+      };
+    }
+    return {
+      error: err instanceof Error ? err.message : "Failed to delete category",
+    };
   }
-
-  await prisma.productCategory.delete({
-    where: { id: categoryId },
-  });
-
-  await logAdminAction(
-    admin,
-    "DELETE_CATEGORY",
-    category.name,
-    "Deleted category",
-  );
-
-  revalidatePath("/admin/categories");
-  revalidatePath("/products");
-  revalidatePath("/");
-  return { success: true };
 }
