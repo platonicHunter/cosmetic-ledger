@@ -50,6 +50,18 @@ export default function EntityCombobox({
       })
     : options;
 
+  function closeDropdown() {
+    setOpen(false);
+    setQuery("");
+  }
+
+  function toggleDropdown() {
+    setOpen((prev) => {
+      if (prev) setQuery("");
+      return !prev;
+    });
+  }
+
   useEffect(() => {
     function handleOutsideClick(e: MouseEvent) {
       if (
@@ -57,6 +69,7 @@ export default function EntityCombobox({
         !containerRef.current.contains(e.target as Node)
       ) {
         setOpen(false);
+        setQuery("");
       }
     }
     document.addEventListener("mousedown", handleOutsideClick);
@@ -64,11 +77,9 @@ export default function EntityCombobox({
   }, []);
 
   useEffect(() => {
-    if (open) {
-      setTimeout(() => inputRef.current?.focus(), 20);
-    } else {
-      setQuery("");
-    }
+    if (!open) return;
+    const timer = setTimeout(() => inputRef.current?.focus(), 20);
+    return () => clearTimeout(timer);
   }, [open]);
 
   return (
@@ -76,7 +87,7 @@ export default function EntityCombobox({
       <div className="flex items-center gap-1.5">
         <button
           type="button"
-          onClick={() => setOpen((prev) => !prev)}
+          onClick={toggleDropdown}
           className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 bg-[#0E111B] border rounded-2xl text-left text-sm transition-all ${
             open
               ? "border-rose-500 ring-4 ring-rose-500/15 bg-[#121624]"
@@ -146,7 +157,7 @@ export default function EntityCombobox({
                     type="button"
                     onClick={() => {
                       onChange(opt.id);
-                      setOpen(false);
+                      closeDropdown();
                     }}
                     className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-left text-sm transition-colors ${
                       isSelected
@@ -185,7 +196,7 @@ export default function EntityCombobox({
                 type="button"
                 onClick={() => {
                   const clean = query.trim();
-                  setOpen(false);
+                  closeDropdown();
                   onQuickCreate(clean);
                 }}
                 className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/40 text-xs font-semibold transition-colors"

@@ -1,7 +1,6 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { toPng } from "html-to-image";
 import { toast } from "sonner";
 import { useLanguage } from "@/lib/i18n";
 import BottomDrawer from "@/components/shared/BottomDrawer";
@@ -62,10 +61,13 @@ export default function ReceiptVoucherModal({
       `${isMy ? "ရက်စွဲ" : "Date"}: ${formatDateShort(currentOrder.orderDate)}`,
       `${isMy ? "ဝယ်သူ" : "Customer"}: ${currentOrder.customerName}`,
       `--------------------------------`,
-      ...currentOrder.items.map(
-        (it) =>
-          `${it.productName} (${it.quantity} ${it.unit || "pcs"} × ${formatMMK(it.unitPrice)}) = ${formatMMK(it.total)}`,
-      ),
+      ...currentOrder.items
+        .map((it) => {
+          const netQty = Math.max(0, it.quantity - (it.returnedQty ?? 0));
+          if (netQty === 0) return null;
+          return `${it.productName} (${netQty} ${it.unit || "pcs"} × ${formatMMK(it.unitPrice)}) = ${formatMMK(it.total)}`;
+        })
+        .filter((line): line is string => Boolean(line)),
       `--------------------------------`,
       `${isMy ? "ပစ္စည်းတန်ဖိုး" : "Subtotal"}: ${formatMMK(currentOrder.subtotal)}`,
     ];
@@ -267,24 +269,28 @@ export default function ReceiptVoucherModal({
               <span>Amount</span>
             </div>
 
-            {currentOrder.items.map((it) => (
-              <div
-                key={it.id}
-                className="flex items-start justify-between gap-3 text-xs"
-              >
-                <div className="min-w-0">
-                  <p className="font-semibold text-slate-900">
-                    {it.productName}
-                  </p>
-                  <p className="font-mono text-[11px] text-slate-500">
-                    {it.quantity} {it.unit || "pcs"} × {formatMMK(it.unitPrice)}
-                  </p>
+            {currentOrder.items.map((it) => {
+              const netQty = Math.max(0, it.quantity - (it.returnedQty ?? 0));
+              if (netQty === 0) return null;
+              return (
+                <div
+                  key={it.id}
+                  className="flex items-start justify-between gap-3 text-xs"
+                >
+                  <div className="min-w-0">
+                    <p className="font-semibold text-slate-900">
+                      {it.productName}
+                    </p>
+                    <p className="font-mono text-[11px] text-slate-500">
+                      {netQty} {it.unit || "pcs"} × {formatMMK(it.unitPrice)}
+                    </p>
+                  </div>
+                  <span className="font-mono font-semibold text-slate-900 shrink-0">
+                    {formatMMK(it.total)}
+                  </span>
                 </div>
-                <span className="font-mono font-semibold text-slate-900 shrink-0">
-                  {formatMMK(it.total)}
-                </span>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           {/* Totals */}

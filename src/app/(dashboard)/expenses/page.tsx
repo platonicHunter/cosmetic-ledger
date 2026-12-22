@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getCurrentUser, getSessionUser } from "@/lib/auth";
+import {  getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getTodayYangonISO } from "@/lib/date";
 import ExpensesClient from "@/components/expenses/ExpensesClient";

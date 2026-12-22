@@ -22,26 +22,34 @@ const shopProfileSchema = z.object({
 export async function updateShopProfileAction(
   input: z.input<typeof shopProfileSchema>,
 ) {
-  const user = await requireUser();
-  const parsed = shopProfileSchema.safeParse(input);
-  if (!parsed.success) {
-    return { error: parsed.error.issues[0].message };
+  try {
+    const user = await requireUser();
+    const parsed = shopProfileSchema.safeParse(input);
+    if (!parsed.success) {
+      return { error: parsed.error.issues[0].message };
+    }
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        name: parsed.data.name,
+        shopPhone: parsed.data.shopPhone || null,
+        shopAddress: parsed.data.shopAddress || null,
+        receiptFooter: parsed.data.receiptFooter || null,
+      },
+    });
+
+    revalidatePath("/settings");
+    revalidatePath("/sales");
+    revalidatePath("/pos");
+    revalidatePath("/");
+    return { success: true };
+  } catch (err) {
+    return {
+      error:
+        err instanceof Error ? err.message : "Failed to update shop profile",
+    };
   }
-
-  await prisma.user.update({
-    where: { id: user.id },
-    data: {
-      name: parsed.data.name,
-      shopPhone: parsed.data.shopPhone || null,
-      shopAddress: parsed.data.shopAddress || null,
-      receiptFooter: parsed.data.receiptFooter || null,
-    },
-  });
-
-  revalidatePath("/settings");
-  revalidatePath("/sales");
-  revalidatePath("/");
-  return { success: true };
 }
 
 const changePasswordSchema = z
@@ -60,55 +68,75 @@ const changePasswordSchema = z
 export async function changeOwnPasswordAction(
   input: z.input<typeof changePasswordSchema>,
 ) {
-  const user = await requireUser();
-  const parsed = changePasswordSchema.safeParse(input);
-  if (!parsed.success) {
-    return { error: parsed.error.issues[0].message };
+  try {
+    const user = await requireUser();
+    const parsed = changePasswordSchema.safeParse(input);
+    if (!parsed.success) {
+      return { error: parsed.error.issues[0].message };
+    }
+
+    const dbUser = await prisma.user.findUnique({
+      where: { id: user.id },
+      select: { passwordHash: true },
+    });
+
+    if (!dbUser) {
+      return { error: "User account not found" };
+    }
+
+    const isMatch = await bcrypt.compare(
+      parsed.data.currentPassword,
+      dbUser.passwordHash,
+    );
+    if (!isMatch) {
+      return { error: "Current password is incorrect" };
+    }
+
+    const nextHash = await bcrypt.hash(parsed.data.newPassword, 10);
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash: nextHash },
+    });
+
+    revalidatePath("/settings");
+    return { success: true };
+  } catch (err) {
+    return {
+      error: err instanceof Error ? err.message : "Failed to change password",
+    };
   }
-
-  const dbUser = await prisma.user.findUnique({
-    where: { id: user.id },
-    select: { passwordHash: true },
-  });
-
-  if (!dbUser) {
-    return { error: "User account not found" };
-  }
-
-  const isMatch = await bcrypt.compare(
-    parsed.data.currentPassword,
-    dbUser.passwordHash,
-  );
-  if (!isMatch) {
-    return { error: "Current password is incorrect" };
-  }
-
-  const nextHash = await bcrypt.hash(parsed.data.newPassword, 10);
-  await prisma.user.update({
-    where: { id: user.id },
-    data: { passwordHash: nextHash },
-  });
-
-  revalidatePath("/settings");
-  return { success: true };
 }
 
 export async function updateAccountingLockAction(lockDate: string | null) {
-  const user = await requireUser();
+  try {
+    const user = await requireUser();
 
-  if (lockDate !== null && !/^\d{4}-\d{2}-\d{2}$/.test(lockDate)) {
-    return { error: "Invalid lock date format" };
+    if (lockDate !== null && !/^\d{4}-\d{2}-\d{2}$/.test(lockDate)) {
+      return { error: "Invalid lock date format" };
+    }
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { accountingLockDate: lockDate },
+    });
+
+    revalidatePath("/settings");
+    revalidatePath("/pos");
+    revalidatePath("/sales");
+    revalidatePath("/customers");
+    revalidatePath("/products");
+    revalidatePath("/suppliers");
+    revalidatePath("/expenses");
+    revalidatePath("/cashbook");
+    revalidatePath("/reports");
+    revalidatePath("/");
+    return { success: true };
+  } catch (err) {
+    return {
+      error:
+        err instanceof Error
+          ? err.message
+          : "Failed to update accounting lock date",
+    };
   }
-
-  await prisma.user.update({
-    where: { id: user.id },
-    data: { accountingLockDate: lockDate },
-  });
-
-  revalidatePath("/settings");
-  revalidatePath("/sales");
-  revalidatePath("/products");
-  revalidatePath("/reports");
-  revalidatePath("/");
-  return { success: true };
 }

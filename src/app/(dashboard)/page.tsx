@@ -1,14 +1,20 @@
 import { redirect } from "next/navigation";
-import { getCurrentUser } from "@/lib/auth";
+import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getTodayYangonISO } from "@/lib/date";
 import DashboardClient from "@/components/dashboard/DashboardClient";
 
 export default async function DashboardHomePage() {
-  const user = await getCurrentUser();
-  if (!user) redirect("/");
+  const user = await getSessionUser();
+  if (!user) redirect("/api/auth/clear-session");
 
   const todayISO = getTodayYangonISO();
+  const isLocked =
+    !user.isActive ||
+    (user.role === "USER" &&
+      Boolean(user.subscriptionEndsAt && user.subscriptionEndsAt < todayISO));
+  if (isLocked) return null;
+
   const monthPrefix = todayISO.slice(0, 7);
 
   // =========================================================

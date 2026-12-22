@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition, useEffect } from "react";
+import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import {
   getDailyClosingPreviewAction,
@@ -36,6 +36,7 @@ export default function DailyClosingDrawer({
   const { lang } = useLanguage();
   const isMy = lang === "my";
 
+  const [prevInitialPreview, setPrevInitialPreview] = useState(initialPreview);
   const [preview, setPreview] = useState<DailyClosingPreview>(initialPreview);
   const [selectedDate, setSelectedDate] = useState(initialPreview.date);
   const [openingCash, setOpeningCash] = useState(
@@ -54,7 +55,8 @@ export default function DailyClosingDrawer({
   const [loadingDate, setLoadingDate] = useState(false);
   const [isPending, startTransition] = useTransition();
 
-  useEffect(() => {
+  if (initialPreview !== prevInitialPreview) {
+    setPrevInitialPreview(initialPreview);
     setPreview(initialPreview);
     setSelectedDate(initialPreview.date);
     setOpeningCash(
@@ -70,7 +72,7 @@ export default function DailyClosingDrawer({
         : String(initialPreview.expectedCash),
     );
     setNote(initialPreview.existingClosing?.note ?? "");
-  }, [initialPreview]);
+  }
 
   async function handleDateChange(nextDate: string) {
     setSelectedDate(nextDate);

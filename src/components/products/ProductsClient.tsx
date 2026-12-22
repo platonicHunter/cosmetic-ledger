@@ -71,8 +71,14 @@ export default function ProductsClient({
   const [searchScannerOpen, setSearchScannerOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
 
+  const [prevCategories, setPrevCategories] = useState(categories);
   const [categoryList, setCategoryList] =
     useState<CategoryOption[]>(categories);
+
+  if (categories !== prevCategories) {
+    setPrevCategories(categories);
+    setCategoryList(categories);
+  }
 
   // Drawers state
   const [productDrawerOpen, setProductDrawerOpen] = useState(false);

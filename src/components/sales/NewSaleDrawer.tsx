@@ -22,6 +22,16 @@ type Props = {
   todayISO: string;
 };
 
+function createLineKey(): string {
+  if (
+    typeof crypto !== "undefined" &&
+    typeof crypto.randomUUID === "function"
+  ) {
+    return crypto.randomUUID();
+  }
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 export default function NewSaleDrawer({
   open,
   onClose,
@@ -66,7 +76,7 @@ export default function NewSaleDrawer({
         firstAvailable
           ? [
               {
-                key: crypto.randomUUID(),
+                key: createLineKey(),
                 productId: firstAvailable.id,
                 quantity: "1",
                 unitPrice: String(firstAvailable.defaultSellPrice),
@@ -106,7 +116,7 @@ export default function NewSaleDrawer({
     setLines((prev) => [
       ...prev,
       {
-        key: crypto.randomUUID(),
+        key: createLineKey(),
         productId: firstAvailable.id,
         quantity: "1",
         unitPrice: String(firstAvailable.defaultSellPrice),

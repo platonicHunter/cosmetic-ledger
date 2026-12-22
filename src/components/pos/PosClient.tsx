@@ -179,6 +179,14 @@ function playScanBeep(kind: "success" | "error") {
   }
 }
 
+function createParkedId(): string {
+  return `hold-${Date.now()}`;
+}
+
+function createFallbackOrderId(): string {
+  return `POS${Date.now().toString(36).toUpperCase()}`;
+}
+
 function resolveUnitPriceForQty(
   prod: PosProductItem,
   qty: number,
@@ -570,7 +578,7 @@ export default function PosClient({
     }).format(new Date());
 
     const entry: ParkedCart = {
-      id: `hold-${Date.now()}`,
+      id: createParkedId(),
       label: customerLabel,
       parkedAt: nowTime,
       priceTier,
@@ -613,7 +621,7 @@ export default function PosClient({
 
       nextParked = [
         {
-          id: `hold-${Date.now()}`,
+          id: createParkedId(),
           label: currentLabel,
           parkedAt: nowTime,
           priceTier,
@@ -749,7 +757,7 @@ export default function PosClient({
         paidNow >= grandTotal ? "PAID" : paidNow > 0 ? "PARTIAL" : "UNPAID";
 
       const syntheticVoucher: SaleOrderRow = {
-        id: res.orderId ?? `POS${Date.now().toString(36).toUpperCase()}`,
+        id: res.orderId ?? createFallbackOrderId(),
         orderDate,
         customerId: selectedCustomerId || "walk-in",
         customerName: resolvedCustomerName,
@@ -836,7 +844,7 @@ export default function PosClient({
                         {item.name}
                       </p>
                       {isWholesaleActive && (
-                        <span className="px-1.5 py-0.2 rounded-md bg-sky-500/20 text-sky-300 border border-sky-500/40 text-[9px] font-bold shrink-0">
+                        <span className="px-1.5 py-0.5 rounded-md bg-sky-500/20 text-sky-300 border border-sky-500/40 text-[9px] font-bold shrink-0">
                           {isAutoWs ? "Auto WS" : "WS"}
                         </span>
                       )}

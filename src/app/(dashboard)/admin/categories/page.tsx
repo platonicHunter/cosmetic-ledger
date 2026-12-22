@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getCurrentUser, getSessionUser } from "@/lib/auth";
+import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import CategoryManagementClient from "@/components/admin/CategoryManagementClient";
 import { getTodayYangonISO } from "@/lib/date";
@@ -12,12 +12,13 @@ export default async function AdminCategoriesPage() {
     (user.role === "USER" &&
       Boolean(
         user.subscriptionEndsAt &&
-        user.subscriptionEndsAt < getTodayYangonISO(),
+          user.subscriptionEndsAt < getTodayYangonISO(),
       ));
   if (isLocked) return null;
   if (user.role !== "ADMIN") redirect("/");
 
   const categories = await prisma.productCategory.findMany({
+    where: { userId: null },
     orderBy: { createdAt: "desc" },
     include: {
       _count: { select: { products: true } },

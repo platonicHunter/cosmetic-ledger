@@ -40,7 +40,7 @@ export default function PaginationBar({
         <p className="text-slate-400 font-mono">
           {isMy
             ? `စုစုပေါင်း ${totalItems} ခုမှ ${start}–${end} ပြနေသည်`
-            : `Showing ${start}–${end} of${totalItems}`}
+            : `Showing ${start}–${end} of ${totalItems}`}
         </p>
 
         {onPageSizeChange && totalItems > Math.min(...pageSizeOptions) && (

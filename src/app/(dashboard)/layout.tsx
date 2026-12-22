@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -7,6 +8,21 @@ import AnnouncementBanner, {
   type BannerItem,
 } from "@/components/dashboard/AnnouncementBanner";
 import { Lock, PhoneCall, LogOut, RotateCcw } from "lucide-react";
+
+async function touchLastLoginIfStale(
+  userId: string,
+  lastLoginAt: Date | null,
+) {
+  const fiveMinsAgo = Date.now() - 5 * 60 * 1000;
+  if (!lastLoginAt || lastLoginAt.getTime() < fiveMinsAgo) {
+    await prisma.user
+      .update({
+        where: { id: userId },
+        data: { lastLoginAt: new Date() },
+      })
+      .catch(() => {});
+  }
+}
 
 function renderLockScreen({
   shopName,
@@ -52,13 +68,13 @@ function renderLockScreen({
             <LogOut className="w-4 h-4" />
             <span>အကောင့်မှထွက်ပြီး Login စာမျက်နှာသို့ ပြန်သွားမည်</span>
           </a>
-          <a
+          <Link
             href="/"
             className="text-xs text-slate-400 hover:text-white inline-flex items-center justify-center gap-1.5 pt-0.5"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>ပြန်စစ်ဆေးမည် (Refresh)</span>
-          </a>
+          </Link>
         </div>
       </div>
     </div>
@@ -126,26 +142,10 @@ export default async function DashboardLayout({
       });
     }
 
-    const fiveMinsAgo = Date.now() - 5 * 60 * 1000;
-    if (!dbUser.lastLoginAt || dbUser.lastLoginAt.getTime() < fiveMinsAgo) {
-      await prisma.user
-        .update({
-          where: { id: user.id },
-          data: { lastLoginAt: new Date() },
-        })
-        .catch(() => {});
-    }
+    await touchLastLoginIfStale(user.id, dbUser.lastLoginAt);
 
-<<<<<<< HEAD
-    billingDue = Math.max(
-      0,
-      (dbUser?.monthlyFee ?? 0) - (dbUser?.paidAmount ?? 0)
-    );
-    subscriptionEndsAt = dbUser?.subscriptionEndsAt ?? null;
-=======
     billingDue = Math.max(0, dbUser.monthlyFee - dbUser.paidAmount);
     subscriptionEndsAt = dbUser.subscriptionEndsAt ?? null;
->>>>>>> eb283a3fd75b04556b4bab34784d92b1c50c11c1
     initialBanners = announcements.map((a) => ({
       id: a.id,
       message: a.message,

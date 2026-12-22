@@ -29,6 +29,7 @@ export default function CameraBarcodeScanner({
   const isMy = lang === "my";
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const onDetectedRef = useRef(onDetected);
   const lastScannedRef = useRef<{ code: string; at: number }>({
     code: "",
     at: 0,
@@ -37,9 +38,14 @@ export default function CameraBarcodeScanner({
   const [lastCode, setLastCode] = useState<string | null>(null);
 
   useEffect(() => {
+    onDetectedRef.current = onDetected;
+  }, [onDetected]);
+
+  useEffect(() => {
     if (!open) return;
 
     let cancelled = false;
+    let isDetecting = false;
     let stream: MediaStream | null = null;
     let timerId: ReturnType<typeof setInterval> | null = null;
 
@@ -102,13 +108,19 @@ export default function CameraBarcodeScanner({
         });
 
         timerId = setInterval(async () => {
-          if (cancelled || !videoRef.current || videoRef.current.readyState < 2) {
+          if (
+            cancelled ||
+            isDetecting ||
+            !videoRef.current ||
+            videoRef.current.readyState < 2
+          ) {
             return;
           }
+          isDetecting = true;
           try {
             const barcodes = await detector.detect(videoRef.current);
             const raw = barcodes[0]?.rawValue?.trim();
-            if (!raw) return;
+            if (!raw || cancelled) return;
 
             const now = Date.now();
             if (
@@ -125,9 +137,11 @@ export default function CameraBarcodeScanner({
               navigator.vibrate(60);
             }
 
-            onDetected(raw);
+            onDetectedRef.current(raw);
           } catch {
             // Ignore single-frame detection errors
+          } finally {
+            isDetecting = false;
           }
         }, 280);
       } catch {
@@ -150,7 +164,7 @@ export default function CameraBarcodeScanner({
         stream.getTracks().forEach((tr) => tr.stop());
       }
     };
-  }, [open, onDetected, isMy]);
+  }, [open, isMy]);
 
   if (!open) return null;
 

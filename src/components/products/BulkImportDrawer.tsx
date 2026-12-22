@@ -64,32 +64,50 @@ export default function BulkImportDrawer({ open, onClose, todayISO }: Props) {
     e.preventDefault();
     if (!importFile || isPending) return;
 
-    const buf = await importFile.arrayBuffer();
-    let binary = "";
-    const bytes = new Uint8Array(buf);
-    for (let i = 0; i < bytes.byteLength; i++) {
-      binary += String.fromCharCode(bytes[i]);
+    let base64 = "";
+    try {
+      const buf = await importFile.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+      let binary = "";
+      for (let i = 0; i < bytes.byteLength; i++) {
+        binary += String.fromCharCode(bytes[i]);
+      }
+      base64 = btoa(binary);
+    } catch {
+      toast.error(
+        isMy
+          ? "Excel ဖိုင်ကို ဖတ်ရှု၍မရပါ — ဖိုင်ပြန်စစ်ဆေးပါ"
+          : "Could not read the selected Excel file",
+      );
+      return;
     }
-    const base64 = btoa(binary);
 
     startTransition(async () => {
-      const res = await bulkImportProductsAction({
-        base64,
-        openingDate: importDate,
-      });
-      if ("error" in res && res.error) {
-        toast.error(res.error);
-      } else if ("importedCount" in res) {
-        const skipped = res.skippedCount ?? 0;
-        onClose();
-        toast.success(
+      try {
+        const res = await bulkImportProductsAction({
+          base64,
+          openingDate: importDate,
+        });
+        if ("error" in res && res.error) {
+          toast.error(res.error);
+        } else if ("importedCount" in res) {
+          const skipped = res.skippedCount ?? 0;
+          onClose();
+          toast.success(
+            isMy
+              ? `ပစ္စည်း ${res.importedCount} မျိုး ထည့်သွင်းပြီးပါပြီ${
+                  skipped > 0 ? ` (ရှိပြီးသား ${skipped} ခု ကျော်ခဲ့သည်)` : ""
+                }`
+              : `Imported ${res.importedCount} products${
+                  skipped > 0 ? ` (${skipped} duplicates skipped)` : ""
+                }`,
+          );
+        }
+      } catch {
+        toast.error(
           isMy
-            ? `ပစ္စည်း ${res.importedCount} မျိုး ထည့်သွင်းပြီးပါပြီ${
-                skipped > 0 ? ` (ရှိပြီးသား ${skipped} ခု ကျော်ခဲ့သည်)` : ""
-              }`
-            : `Imported ${res.importedCount} products${
-                skipped > 0 ? ` (${skipped} duplicates skipped)` : ""
-              }`,
+            ? "Excel Import တင်ရာတွင် အမှားဖြစ်ပွားပါသည်"
+            : "Failed to import Excel file",
         );
       }
     });
