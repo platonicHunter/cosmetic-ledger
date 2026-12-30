@@ -1,11 +1,26 @@
 import { redirect } from "next/navigation";
-import {  getSessionUser } from "@/lib/auth";
+import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getTodayYangonISO } from "@/lib/date";
 import { PAYMENT_METHODS } from "@/lib/constants";
 import ReportsClient, {
   type PnLReportData,
 } from "@/components/reports/ReportsClient";
+
+function buildContinuousDates(fromISO: string, toISO: string): string[] {
+  const [fy, fm, fd] = fromISO.split("-").map(Number);
+  const [ty, tm, td] = toISO.split("-").map(Number);
+  const startMs = Date.UTC(fy, fm - 1, fd);
+  const endMs = Date.UTC(ty, tm - 1, td);
+  const diffDays = Math.round((endMs - startMs) / 86_400_000);
+  if (diffDays < 0 || diffDays > 92) return [];
+
+  const dates: string[] = [];
+  for (let i = 0; i <= diffDays; i++) {
+    dates.push(new Date(startMs + i * 86_400_000).toISOString().slice(0, 10));
+  }
+  return dates;
+}
 
 export default async function ReportsPage({
   searchParams,
@@ -19,7 +34,7 @@ export default async function ReportsPage({
     (user.role === "USER" &&
       Boolean(
         user.subscriptionEndsAt &&
-        user.subscriptionEndsAt < getTodayYangonISO(),
+          user.subscriptionEndsAt < getTodayYangonISO(),
       ));
   if (isLocked) return null;
 
@@ -99,6 +114,11 @@ export default async function ReportsPage({
     }
   >();
 
+  const dailyMap = new Map<
+    string,
+    { sales: number; profit: number; expenses: number; orderCount: number }
+  >();
+
   for (const o of orders) {
     grossProductSales += o.subtotal;
     totalDiscount += o.discount;
@@ -107,11 +127,13 @@ export default async function ReportsPage({
     totalCollectedOnOrders += o.paidAmount;
     totalUnpaidDue += Math.max(0, o.totalAmount - o.paidAmount);
 
+    let orderCost = 0;
     for (const it of o.items) {
       const netQty = Math.max(0, it.quantity - it.returnedQty);
       const itemCost = it.unitCost * netQty;
       const itemRevenue = netQty * it.unitPrice;
       totalCogs += itemCost;
+      orderCost += itemCost;
 
       if (netQty > 0) {
         const existing = productPerfMap.get(it.productId) ?? {
@@ -128,7 +150,47 @@ export default async function ReportsPage({
         productPerfMap.set(it.productId, existing);
       }
     }
+
+    const orderNetProductRev = Math.max(0, o.subtotal - o.discount);
+    const dayEntry = dailyMap.get(o.orderDate) ?? {
+      sales: 0,
+      profit: 0,
+      expenses: 0,
+      orderCount: 0,
+    };
+    dayEntry.sales += o.totalAmount;
+    dayEntry.profit += orderNetProductRev - orderCost;
+    dayEntry.orderCount += 1;
+    dailyMap.set(o.orderDate, dayEntry);
   }
+
+  for (const e of expenses) {
+    const dayEntry = dailyMap.get(e.date) ?? {
+      sales: 0,
+      profit: 0,
+      expenses: 0,
+      orderCount: 0,
+    };
+    dayEntry.expenses += e.amount;
+    dailyMap.set(e.date, dayEntry);
+  }
+
+  const continuousDates = buildContinuousDates(fromDate, toDate);
+  const seriesDates =
+    continuousDates.length > 0
+      ? continuousDates
+      : [...dailyMap.keys()].sort((a, b) => a.localeCompare(b));
+
+  const dailySeries = seriesDates.map((date) => {
+    const d = dailyMap.get(date);
+    return {
+      date,
+      sales: d?.sales ?? 0,
+      profit: d?.profit ?? 0,
+      expenses: d?.expenses ?? 0,
+      orderCount: d?.orderCount ?? 0,
+    };
+  });
 
   const netProductRevenue = Math.max(0, grossProductSales - totalDiscount);
   const grossProfit = netProductRevenue - totalCogs;
@@ -190,6 +252,7 @@ export default async function ReportsPage({
     totalWriteOffLoss,
     netProfit,
     channels,
+    dailySeries,
     topProducts,
     expenseItems: expenses.slice(0, 15).map((e) => ({
       id: e.id,

@@ -4,6 +4,11 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useLanguage } from "@/lib/i18n";
 import DatePicker from "@/components/shared/DatePicker";
+import {
+  ReportsOverviewCharts,
+  TopProductsBarChart,
+  type DailyTrendPoint,
+} from "@/components/reports/ReportsCharts";
 import { formatMMK, type PaymentMethodValue } from "@/lib/constants";
 import { formatDateShort } from "@/lib/date";
 import {
@@ -40,6 +45,7 @@ export type PnLReportData = {
     badgeClass: string;
     amount: number;
   }[];
+  dailySeries: DailyTrendPoint[];
   topProducts: {
     productId: string;
     name: string;
@@ -117,7 +123,7 @@ export default function ReportsClient({ report }: { report: PnLReportData }) {
   const isProfit = report.netProfit >= 0;
 
   return (
-    <div className="max-w-4xl mx-auto space-y-5 pb-6">
+    <div className="max-w-5xl mx-auto space-y-5 pb-8">
       {/* Header */}
       <div className="animate-fade-up">
         <h1 className="text-2xl font-bold tracking-tight text-white">
@@ -125,8 +131,8 @@ export default function ReportsClient({ report }: { report: PnLReportData }) {
         </h1>
         <p className="text-sm text-slate-400 mt-0.5">
           {isMy
-            ? "ရက်စွဲအလိုက် ဝင်ငွေ၊ အသုံးစရိတ်နှင့် ရောင်းအားအကောင်းဆုံး ကုန်ပစ္စည်းစာရင်း"
-            : "Date-range income statement, expenses, and product performance"}
+            ? "ရက်စွဲအလိုက် ဝင်ငွေဂရပ်၊ အသုံးစရိတ်နှင့် ရောင်းအားအကောင်းဆုံး ကုန်ပစ္စည်းစာရင်း"
+            : "Date-range trends, income statement, expenses, and product performance"}
         </p>
       </div>
 
@@ -238,6 +244,12 @@ export default function ReportsClient({ report }: { report: PnLReportData }) {
           )}
         </div>
       </div>
+
+      {/* Charts: Daily Trend (Area) + Payment Channel Share (Donut) */}
+      <ReportsOverviewCharts
+        dailySeries={report.dailySeries}
+        channels={report.channels}
+      />
 
       {/* Detailed P&L Statement Card */}
       <div className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-5 space-y-3 animate-fade-up delay-225">
@@ -416,8 +428,8 @@ export default function ReportsClient({ report }: { report: PnLReportData }) {
           )}
         </div>
 
-        {/* Top Selling Products */}
-        <div className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-5 space-y-3.5">
+        {/* Top Selling Products (Bar Chart + Ranked List) */}
+        <div className="bg-[#171B2B] border border-[#2C334D] rounded-3xl p-5 space-y-4">
           <h2 className="font-bold text-base text-white inline-flex items-center gap-2">
             <Package className="w-4 h-4 text-emerald-400" />
             <span>
@@ -432,39 +444,43 @@ export default function ReportsClient({ report }: { report: PnLReportData }) {
                 : "No product sales recorded in this date range."}
             </p>
           ) : (
-            <div className="space-y-2">
-              {report.topProducts.map((tp, idx) => (
-                <div
-                  key={tp.productId}
-                  className="p-3 rounded-2xl bg-[#0F121D] border border-[#252B42] flex items-center justify-between gap-3"
-                >
-                  <div className="min-w-0">
-                    <p className="font-semibold text-xs sm:text-sm text-white truncate">
-                      <span className="font-mono text-slate-500 mr-1.5">
-                        #{idx + 1}
-                      </span>
-                      {tp.name}
-                    </p>
-                    <p className="text-[11px] font-mono text-slate-400 mt-0.5">
-                      {isMy ? "ရောင်းရ" : "Sold"}: {tp.qtySold} {tp.unit} •{" "}
-                      {isMy ? "ဝင်ငွေ" : "Sales"}: {formatMMK(tp.revenue)}
-                    </p>
+            <>
+              <TopProductsBarChart products={report.topProducts} />
+
+              <div className="space-y-2 pt-3 border-t border-[#252B42]">
+                {report.topProducts.map((tp, idx) => (
+                  <div
+                    key={tp.productId}
+                    className="p-3 rounded-2xl bg-[#0F121D] border border-[#252B42] flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold text-xs sm:text-sm text-white truncate">
+                        <span className="font-mono text-slate-500 mr-1.5">
+                          #{idx + 1}
+                        </span>
+                        {tp.name}
+                      </p>
+                      <p className="text-[11px] font-mono text-slate-400 mt-0.5">
+                        {isMy ? "ရောင်းရ" : "Sold"}: {tp.qtySold} {tp.unit} •{" "}
+                        {isMy ? "ဝင်ငွေ" : "Sales"}: {formatMMK(tp.revenue)}
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <p className="text-[10px] text-slate-400">
+                        {isMy ? "အမြတ်" : "Profit"}
+                      </p>
+                      <p
+                        className={`font-mono text-xs font-bold ${
+                          tp.profit >= 0 ? "text-emerald-400" : "text-rose-400"
+                        }`}
+                      >
+                        {formatSignedMMK(tp.profit)}
+                      </p>
+                    </div>
                   </div>
-                  <div className="text-right shrink-0">
-                    <p className="text-[10px] text-slate-400">
-                      {isMy ? "အမြတ်" : "Profit"}
-                    </p>
-                    <p
-                      className={`font-mono text-xs font-bold ${
-                        tp.profit >= 0 ? "text-emerald-400" : "text-rose-400"
-                      }`}
-                    >
-                      {formatSignedMMK(tp.profit)}
-                    </p>
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            </>
           )}
         </div>
       </div>
