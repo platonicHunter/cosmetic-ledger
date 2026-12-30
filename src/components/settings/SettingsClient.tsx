@@ -198,8 +198,8 @@ export default function SettingsClient({
         </h1>
         <p className="text-sm text-slate-400 mt-0.5">
           {isMy
-            ? "လချုပ် Excel စာရင်းထုတ်ယူခြင်း၊ စာရင်းပိတ်သိမ်းခြင်းနှင့် ဘောင်ချာဒီဇိုင်း ပြင်ဆင်ပါ"
-            : "Download monthly closing Excel reports, lock closed periods, and customize receipts"}
+            ? "စာရင်းချုပ်၊ အရောင်း၊ ပြန်သွင်း၊ ကုန်ပစ္စည်း၊ Stock၊ အကြွေး၊ ငွေစာရင်း၊ နေ့ချုပ်နှင့် ပယ်ဖျက်ဘောင်ချာ ၉ မျက်နှာပါ Excel ဖိုင် ထုတ်ယူပါ"
+                  : "Download 9-sheet accounting workbook (Summary, Sales, Sales Returns, Inventory, Stock, Due Ledger, Cashbook, Daily Closings, Voided Vouchers)"}
         </p>
       </div>
 

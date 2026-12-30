@@ -3,12 +3,18 @@
 import ExcelJS from "exceljs";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
-import { getTodayYangonISO } from "@/lib/date";
+import { formatDateTime, getTodayYangonISO } from "@/lib/date";
 
 async function requireUser() {
   const user = await getCurrentUser();
   if (!user) throw new Error("Authentication required");
   return user;
+}
+
+function getYangonDateISO(date: Date): string {
+  return new Date(date.getTime() + 6.5 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 10);
 }
 
 type ColumnDef = {
@@ -29,6 +35,7 @@ function buildStyledSheet(
   rows: Record<string, string | number>[],
   options?: {
     sumKeys?: string[];
+    emptyText?: string;
     highlightRow?: (
       rowValues: Record<string, string | number>,
       row: ExcelJS.Row,
@@ -117,6 +124,24 @@ function buildStyledSheet(
   });
 
   const startRow = 5;
+
+  if (rows.length === 0) {
+    if (options?.emptyText) {
+      ws.mergeCells(`A${startRow}:${lastColLetter}${startRow}`);
+      const emptyCell = ws.getCell(`A${startRow}`);
+      emptyCell.value = options.emptyText;
+      emptyCell.font = {
+        name: "Pyidaungsu",
+        size: 10,
+        italic: true,
+        color: { argb: "FF64748B" },
+      };
+      emptyCell.alignment = { vertical: "middle", horizontal: "center" };
+      ws.getRow(startRow).height = 26;
+    }
+    return ws;
+  }
+
   rows.forEach((data, rIdx) => {
     const row = ws.getRow(startRow + rIdx);
     const hasLongText = columns.some(
@@ -160,7 +185,7 @@ function buildStyledSheet(
     }
   });
 
-  if (rows.length > 0 && options?.sumKeys && options.sumKeys.length > 0) {
+  if (options?.sumKeys && options.sumKeys.length > 0) {
     const endRow = startRow + rows.length - 1;
     const totalRow = ws.getRow(endRow + 1);
     totalRow.height = 28;
@@ -222,6 +247,8 @@ export async function exportAccountingExcelAction(input: {
 
   const [
     orders,
+    allVoidedOrders,
+    periodSalesReturns,
     products,
     allStockIns,
     allAdjustments,
@@ -247,6 +274,29 @@ export async function exportAccountingExcelAction(input: {
         items: {
           include: { product: { select: { name: true, unit: true } } },
         },
+      },
+    }),
+    prisma.order.findMany({
+      where: {
+        userId: user.id,
+        deletedAt: { not: null },
+      },
+      orderBy: [{ deletedAt: "desc" }, { createdAt: "desc" }],
+      include: {
+        customer: { select: { name: true } },
+        items: {
+          include: { product: { select: { name: true, unit: true } } },
+        },
+      },
+    }),
+    prisma.salesReturn.findMany({
+      where: {
+        userId: user.id,
+        ...(isMonth ? { returnDate: { startsWith: targetMonth } } : {}),
+      },
+      orderBy: { returnDate: "asc" },
+      include: {
+        items: true,
       },
     }),
     prisma.product.findMany({
@@ -326,6 +376,12 @@ export async function exportAccountingExcelAction(input: {
     }),
   ]);
 
+  const customerNameById = new Map(customers.map((c) => [c.id, c.name]));
+  const productById = new Map(
+    products.map((p) => [p.id, { name: p.name, unit: p.unit || "pcs" }]),
+  );
+  const voidedOrderIds = new Set(allVoidedOrders.map((o) => o.id));
+
   const periodStockIns = isMonth
     ? allStockIns.filter((s) => s.date.startsWith(targetMonth))
     : allStockIns;
@@ -338,6 +394,22 @@ export async function exportAccountingExcelAction(input: {
   const periodSupPayments = isMonth
     ? supplierPayments.filter((p) => p.date.startsWith(targetMonth))
     : supplierPayments;
+  const periodVoidedOrders = isMonth
+    ? allVoidedOrders.filter((o) => {
+        const voidedISO = o.deletedAt ? getYangonDateISO(o.deletedAt) : "";
+        return (
+          o.orderDate.startsWith(targetMonth) ||
+          voidedISO.startsWith(targetMonth)
+        );
+      })
+    : allVoidedOrders;
+
+  const activePeriodReturns = periodSalesReturns.filter(
+    (sr) => !voidedOrderIds.has(sr.orderId),
+  );
+  const voidedOrderPeriodReturns = periodSalesReturns.filter((sr) =>
+    voidedOrderIds.has(sr.orderId),
+  );
 
   const inQtyMap = new Map<string, number>();
   for (const si of allStockIns) {
@@ -380,7 +452,7 @@ export async function exportAccountingExcelAction(input: {
     .filter((r) => r.status === "Active")
     .reduce((s, r) => s + r.valuation, 0);
 
-  // 2. Sales Ledger Rows
+  // 2. Sales Ledger Rows (Active only; amounts are already net of returns)
   let totalSalesRevenue = 0;
   let totalCollectedSales = 0;
   let totalUnpaidSales = 0;
@@ -392,6 +464,7 @@ export async function exportAccountingExcelAction(input: {
       (s, it) => s + it.unitCost * Math.max(0, it.quantity - it.returnedQty),
       0,
     );
+    const returnedQty = o.items.reduce((s, it) => s + it.returnedQty, 0);
     const netProductRev = Math.max(0, o.subtotal - o.discount);
     const grossProfit = netProductRev - cogs;
     const due = Math.max(0, o.totalAmount - o.paidAmount);
@@ -421,15 +494,92 @@ export async function exportAccountingExcelAction(input: {
       status: o.status,
       method: o.paymentMethod ?? "-",
       items: itemSummary,
-      subtotal: o.subtotal,
-      discount: o.discount,
-      delivery: o.deliveryFee,
+      returnedQty,
       cogs,
+      discount: o.discount,
       note: o.note ?? "",
     };
   });
 
-  // 3. Stock Movements Rows
+  // 3. Sales Returns Rows (Reference breakdown — already deducted from Sales Ledger)
+  const mapReturnRow = (sr: (typeof periodSalesReturns)[number]) => {
+    const qty = sr.items.reduce((s, it) => s + it.quantity, 0);
+    const grossReturn = sr.items.reduce((s, it) => s + it.total, 0);
+    const costRestored = sr.items.reduce(
+      (s, it) => s + it.unitCost * it.quantity,
+      0,
+    );
+    const discountAdj = Math.max(0, grossReturn - sr.totalAmount);
+    const itemSummary = sr.items
+      .map((it) => {
+        const prod = productById.get(it.productId);
+        return `${prod?.name ?? "Unknown"} ×${it.quantity} ${prod?.unit ?? "pcs"}`;
+      })
+      .join(", ");
+
+    return {
+      date: sr.returnDate,
+      voucher: `#${sr.orderId.slice(-6).toUpperCase()}`,
+      customer: customerNameById.get(sr.customerId) ?? "Unknown",
+      items: itemSummary,
+      qty,
+      returnValue: sr.totalAmount,
+      discountAdj,
+      creditReduced: sr.creditReduced,
+      cashRefund: sr.cashRefundAmount,
+      refundMethod: sr.refundMethod ?? "-",
+      costRestored,
+      note: sr.note ?? "",
+    };
+  };
+
+  const salesReturnRows = activePeriodReturns.map(mapReturnRow);
+  const voidedOrderReturnRows = voidedOrderPeriodReturns.map(mapReturnRow);
+
+  const totalReturnValue = activePeriodReturns.reduce(
+    (s, sr) => s + sr.totalAmount,
+    0,
+  );
+  const totalReturnCreditReduced = activePeriodReturns.reduce(
+    (s, sr) => s + sr.creditReduced,
+    0,
+  );
+  const totalReturnCashRefund = activePeriodReturns.reduce(
+    (s, sr) => s + sr.cashRefundAmount,
+    0,
+  );
+
+  // 4. Voided Vouchers Audit Rows (Excluded from P&L / balances)
+  const voidedVoucherCount = periodVoidedOrders.length;
+  const totalVoidedAmount = periodVoidedOrders.reduce(
+    (s, o) => s + o.totalAmount,
+    0,
+  );
+  const voidedSalesRows = periodVoidedOrders.map((o) => {
+    const itemSummary = o.items
+      .map((it) => {
+        const netQty = Math.max(0, it.quantity - it.returnedQty);
+        return `${it.product.name} ×${netQty}${
+          it.returnedQty > 0 ? ` (-${it.returnedQty} ret)` : ""
+        }`;
+      })
+      .join(", ");
+
+    return {
+      date: o.orderDate,
+      voidedAt: o.deletedAt ? formatDateTime(o.deletedAt) : "-",
+      voucher: `#${o.id.slice(-6).toUpperCase()}`,
+      customer: o.customer.name,
+      voidReason: o.voidReason ?? "-",
+      total: o.totalAmount,
+      paid: o.paidAmount,
+      method: o.paymentMethod ?? "-",
+      items: itemSummary,
+      note: o.note ?? "",
+    };
+  });
+
+  // 5. Stock Movements Rows
   const movementRows = [
     ...periodStockIns.map((si) => ({
       date: si.date,
@@ -455,7 +605,7 @@ export async function exportAccountingExcelAction(input: {
     })),
   ].sort((a, b) => a.date.localeCompare(b.date));
 
-  // 4. Customers & Suppliers Ledger
+  // 6. Customers & Suppliers Ledger
   const customerRows = customers.map((c) => {
     const custOrders = allOrdersForCust.filter((o) => o.customerId === c.id);
     const billed = custOrders.reduce((s, o) => s + o.totalAmount, 0);
@@ -510,7 +660,7 @@ export async function exportAccountingExcelAction(input: {
     .filter((r) => r.status === "Active")
     .reduce((s, r) => s + r.due, 0);
 
-  // 5. Expenses & Cashbook Rows (internal TRANSFER excluded from SUM total)
+  // 7. Expenses & Cashbook Rows (internal TRANSFER excluded from SUM total)
   const expenseAndCashRows = [
     ...expenses.map((ex) => ({
       date: ex.date,
@@ -571,7 +721,7 @@ export async function exportAccountingExcelAction(input: {
     }),
   ].sort((a, b) => a.date.localeCompare(b.date));
 
-  // 6. Daily Closings Rows
+  // 8. Daily Closings Rows
   const dailyClosingRows = dailyClosings.map((dc) => ({
     date: dc.date,
     openingCash: dc.openingCash,
@@ -648,6 +798,40 @@ export async function exportAccountingExcelAction(input: {
       metric: "Supplier Payable (ပစ္စည်းသွင်းသူသို့ ပေးရန်ကျန်ငွေ)",
       amount: totalSupplierPayable,
     },
+    {
+      section: "RETURNS (INFO)",
+      metric:
+        "Sales Returns Count (ပြန်သွင်းအကြိမ်ရေ — အရောင်းထဲမှ နုတ်ပြီးသား)",
+      amount: activePeriodReturns.length,
+    },
+    {
+      section: "RETURNS (INFO)",
+      metric:
+        "Sales Returns Value (ပြန်သွင်းတန်ဖိုး — အရောင်းထဲမှ နုတ်ပြီးသား)",
+      amount: totalReturnValue,
+    },
+    {
+      section: "RETURNS (INFO)",
+      metric: "Credit Reduced from Returns (အကြွေးထဲမှ နုတ်ပြီးငွေ)",
+      amount: totalReturnCreditReduced,
+    },
+    {
+      section: "RETURNS (INFO)",
+      metric: "Cash / Wallet Refunds Paid (ငွေသား/Wallet ပြန်အမ်းငွေ)",
+      amount: totalReturnCashRefund,
+    },
+    {
+      section: "AUDIT (VOIDED)",
+      metric:
+        "Voided Vouchers Count (ပယ်ဖျက်ဘောင်ချာ အရေအတွက် — စာရင်းထဲမပေါင်းပါ)",
+      amount: voidedVoucherCount,
+    },
+    {
+      section: "AUDIT (VOIDED)",
+      metric:
+        "Voided Original Total (ပယ်ဖျက်ဘောင်ချာ မူလတန်ဖိုး — စာရင်းထဲမပေါင်းပါ)",
+      amount: totalVoidedAmount,
+    },
   ];
 
   const wb = new ExcelJS.Workbook();
@@ -660,14 +844,14 @@ export async function exportAccountingExcelAction(input: {
     `${user.name} — လချုပ်စာရင်း (Closing Report)`,
     `${periodLabel}  •  Exported on ${todayISO}`,
     [
-      { header: "Section", key: "section", width: 15 },
+      { header: "Section", key: "section", width: 18 },
       {
         header: "စာရင်းခေါင်းစဉ် (Metric)",
         key: "metric",
-        width: 34,
+        width: 48,
         wrap: true,
       },
-      { header: "ပမာဏ (MMK)", key: "amount", width: 18, numFmt: "#,##0" },
+      { header: "ပမာဏ / အရေအတွက်", key: "amount", width: 18, numFmt: "#,##0" },
     ],
     summaryRows,
     {
@@ -687,6 +871,34 @@ export async function exportAccountingExcelAction(input: {
               fgColor: { argb: isPositive ? "FFD1FAE5" : "FFFFE4E6" },
             };
           });
+        } else if (data.section === "RETURNS (INFO)") {
+          row.eachCell((cell) => {
+            cell.font = {
+              name: "Pyidaungsu",
+              size: 11,
+              italic: true,
+              color: { argb: "FF92400E" },
+            };
+            cell.fill = {
+              type: "pattern",
+              pattern: "solid",
+              fgColor: { argb: "FFFFFBEB" },
+            };
+          });
+        } else if (data.section === "AUDIT (VOIDED)") {
+          row.eachCell((cell) => {
+            cell.font = {
+              name: "Pyidaungsu",
+              size: 11,
+              italic: true,
+              color: { argb: "FF9F1239" },
+            };
+            cell.fill = {
+              type: "pattern",
+              pattern: "solid",
+              fgColor: { argb: "FFFFF1F2" },
+            };
+          });
         }
       },
     },
@@ -696,7 +908,7 @@ export async function exportAccountingExcelAction(input: {
     wb,
     "Sales Ledger",
     `${user.name} — Sales & Profit Ledger`,
-    `${periodLabel}  •  ${salesRows.length} Orders`,
+    `${periodLabel}  •  ${salesRows.length} Orders (Net of Returns)`,
     [
       { header: "Date", key: "date", width: 12 },
       { header: "Customer", key: "customer", width: 18, wrap: true },
@@ -708,26 +920,216 @@ export async function exportAccountingExcelAction(input: {
       { header: "Method", key: "method", width: 10, align: "center" },
       { header: "Voucher", key: "voucher", width: 11, align: "center" },
       { header: "Sold Items", key: "items", width: 28, wrap: true },
+      {
+        header: "Ret. Qty",
+        key: "returnedQty",
+        width: 10,
+        numFmt: "#,##0",
+        align: "center",
+      },
       { header: "COGS (MMK)", key: "cogs", width: 14, numFmt: "#,##0" },
       { header: "Discount", key: "discount", width: 12, numFmt: "#,##0" },
       { header: "Note", key: "note", width: 20, wrap: true },
     ],
     salesRows,
     {
-      sumKeys: ["total", "paid", "due", "profit", "cogs", "discount"],
+      sumKeys: [
+        "total",
+        "paid",
+        "due",
+        "profit",
+        "returnedQty",
+        "cogs",
+        "discount",
+      ],
+      emptyText: "အရောင်းမှတ်တမ်း မရှိပါ",
       highlightRow: (data, row) => {
         if (Number(data.due) > 0) {
-          const dueCell = row.getCell(5);
-          dueCell.font = {
+          row.getCell(5).font = {
             name: "Pyidaungsu",
             size: 11,
             bold: true,
             color: { argb: "FFB45309" },
           };
         }
+        if (Number(data.returnedQty) > 0) {
+          row.getCell(11).font = {
+            name: "Pyidaungsu",
+            size: 11,
+            bold: true,
+            color: { argb: "FF92400E" },
+          };
+        }
       },
     },
   );
+
+  const salesReturnCols: ColumnDef[] = [
+    { header: "Return Date", key: "date", width: 12 },
+    { header: "Voucher", key: "voucher", width: 11, align: "center" },
+    { header: "Customer", key: "customer", width: 18, wrap: true },
+    { header: "Returned Items", key: "items", width: 28, wrap: true },
+    {
+      header: "Qty",
+      key: "qty",
+      width: 9,
+      numFmt: "#,##0",
+      align: "center",
+    },
+    {
+      header: "Return Value (MMK)",
+      key: "returnValue",
+      width: 17,
+      numFmt: "#,##0",
+    },
+    { header: "Disc. Adj", key: "discountAdj", width: 12, numFmt: "#,##0" },
+    {
+      header: "Credit Reduced",
+      key: "creditReduced",
+      width: 15,
+      numFmt: "#,##0",
+    },
+    {
+      header: "Cash Refund",
+      key: "cashRefund",
+      width: 14,
+      numFmt: "#,##0",
+    },
+    { header: "Refund Via", key: "refundMethod", width: 12, align: "center" },
+    {
+      header: "Cost Restored",
+      key: "costRestored",
+      width: 15,
+      numFmt: "#,##0",
+    },
+    { header: "Reason / Note", key: "note", width: 26, wrap: true },
+  ];
+
+  const returnsWs = buildStyledSheet(
+    wb,
+    "Sales Returns",
+    `${user.name} — Sales Returns & Refunds (ပြန်သွင်းစာရင်း)`,
+    `${periodLabel}  •  ${salesReturnRows.length} Active Return(s) (Already deducted from Sales Ledger)${
+      voidedOrderReturnRows.length > 0
+        ? `  •  ${voidedOrderReturnRows.length} on later-voided voucher(s) listed below`
+        : ""
+    }`,
+    salesReturnCols,
+    salesReturnRows,
+    {
+      sumKeys: [
+        "qty",
+        "returnValue",
+        "discountAdj",
+        "creditReduced",
+        "cashRefund",
+        "costRestored",
+      ],
+      emptyText: "ပစ္စည်းပြန်သွင်း မှတ်တမ်း မရှိပါ",
+      highlightRow: (data, row) => {
+        if (Number(data.creditReduced) > 0) {
+          row.getCell(8).font = {
+            name: "Pyidaungsu",
+            size: 11,
+            bold: true,
+            color: { argb: "FFB45309" },
+          };
+        }
+        if (Number(data.cashRefund) > 0) {
+          row.getCell(9).font = {
+            name: "Pyidaungsu",
+            size: 11,
+            bold: true,
+            color: { argb: "FFBE123C" },
+          };
+        }
+      },
+    },
+  );
+
+  // Append returns whose parent voucher was later voided (kept for audit, excluded from TOTAL)
+  if (voidedOrderReturnRows.length > 0) {
+    let vrRow = returnsWs.rowCount + 2;
+    const lastCol = returnsWs.getColumn(salesReturnCols.length).letter;
+
+    returnsWs.mergeCells(`A${vrRow}:${lastCol}${vrRow}`);
+    const banner = returnsWs.getCell(`A${vrRow}`);
+    banner.value =
+      "နောက်မှ ပယ်ဖျက်လိုက်သည့် ဘောင်ချာများမှ ပြန်သွင်းမှတ်တမ်းဟောင်းများ (Order Later Voided — Excluded from Totals)";
+    banner.font = {
+      name: "Pyidaungsu",
+      size: 10,
+      bold: true,
+      color: { argb: "FFFFFFFF" },
+    };
+    banner.fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: "FF4C0519" },
+    };
+    banner.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
+    returnsWs.getRow(vrRow).height = 24;
+    vrRow++;
+
+    const vrHeader = returnsWs.getRow(vrRow);
+    vrHeader.height = 26;
+    salesReturnCols.forEach((col, idx) => {
+      const cell = vrHeader.getCell(idx + 1);
+      cell.value = col.header;
+      cell.font = {
+        name: "Pyidaungsu",
+        size: 10,
+        bold: true,
+        color: { argb: "FFFFFFFF" },
+      };
+      cell.fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: "FF334155" },
+      };
+      cell.alignment = {
+        vertical: "middle",
+        horizontal: col.align ?? (col.numFmt ? "right" : "left"),
+      };
+    });
+    vrRow++;
+
+    voidedOrderReturnRows.forEach((data) => {
+      const row = returnsWs.getRow(vrRow);
+      row.height = 26;
+      salesReturnCols.forEach((col, cIdx) => {
+        const cell = row.getCell(cIdx + 1);
+        const val = data[col.key as keyof typeof data] ?? "";
+        cell.value = val;
+        cell.font = {
+          name: "Pyidaungsu",
+          size: 10,
+          italic: true,
+          color: { argb: "FF64748B" },
+        };
+        if (col.numFmt && typeof val === "number") {
+          cell.numFmt = col.numFmt;
+        }
+        cell.alignment = {
+          vertical: "middle",
+          horizontal: col.align ?? (col.numFmt ? "right" : "left"),
+          wrapText: Boolean(col.wrap),
+        };
+        cell.fill = {
+          type: "pattern",
+          pattern: "solid",
+          fgColor: { argb: "FFFFF1F2" },
+        };
+        cell.border = {
+          top: { style: "thin", color: { argb: "FFE2E8F0" } },
+          bottom: { style: "thin", color: { argb: "FFE2E8F0" } },
+          left: { style: "thin", color: { argb: "FFE2E8F0" } },
+          right: { style: "thin", color: { argb: "FFE2E8F0" } },
+        };
+      });
+      vrRow++;
+    });
+  }
 
   buildStyledSheet(
     wb,
@@ -759,6 +1161,7 @@ export async function exportAccountingExcelAction(input: {
     inventoryRows,
     {
       sumKeys: ["stock", "valuation"],
+      emptyText: "ကုန်ပစ္စည်းစာရင်း မရှိပါ",
       highlightRow: (data, row) => {
         if (
           data.status === "Active" &&
@@ -792,7 +1195,10 @@ export async function exportAccountingExcelAction(input: {
       { header: "Note", key: "note", width: 20, wrap: true },
     ],
     movementRows,
-    { sumKeys: ["totalValue"] },
+    {
+      sumKeys: ["totalValue"],
+      emptyText: "Stock အဝင်/အထွက် မှတ်တမ်း မရှိပါ",
+    },
   );
 
   const partyWs = wb.addWorksheet("Customers & Suppliers", {
@@ -1048,7 +1454,10 @@ export async function exportAccountingExcelAction(input: {
       { header: "Note", key: "note", width: 22, wrap: true },
     ],
     expenseAndCashRows,
-    { sumKeys: ["amount"] },
+    {
+      sumKeys: ["amount"],
+      emptyText: "အသုံးစရိတ် / ငွေစာရင်း မှတ်တမ်း မရှိပါ",
+    },
   );
 
   buildStyledSheet(
@@ -1107,6 +1516,7 @@ export async function exportAccountingExcelAction(input: {
         "cashOtherOut",
         "difference",
       ],
+      emptyText: "နေ့ချုပ်ငွေစာရင်း မှတ်တမ်း မရှိပါ",
       highlightRow: (data, row) => {
         const diff = Number(data.difference);
         if (diff !== 0) {
@@ -1117,6 +1527,38 @@ export async function exportAccountingExcelAction(input: {
             color: { argb: diff < 0 ? "FFBE123C" : "FF0369A1" },
           };
         }
+      },
+    },
+  );
+
+  buildStyledSheet(
+    wb,
+    "Voided Vouchers",
+    `${user.name} — Voided / Cancelled Vouchers (Audit Log)`,
+    `${periodLabel}  •  ${voidedSalesRows.length} Voided Orders (Excluded from Revenue & Profit)`,
+    [
+      { header: "Sale Date", key: "date", width: 12 },
+      { header: "Voided At", key: "voidedAt", width: 20 },
+      { header: "Voucher", key: "voucher", width: 11, align: "center" },
+      { header: "Customer", key: "customer", width: 18, wrap: true },
+      { header: "Void Reason", key: "voidReason", width: 26, wrap: true },
+      { header: "Orig. Total (MMK)", key: "total", width: 16, numFmt: "#,##0" },
+      { header: "Orig. Paid (MMK)", key: "paid", width: 15, numFmt: "#,##0" },
+      { header: "Method", key: "method", width: 10, align: "center" },
+      { header: "Items", key: "items", width: 28, wrap: true },
+      { header: "Note", key: "note", width: 20, wrap: true },
+    ],
+    voidedSalesRows,
+    {
+      sumKeys: ["total", "paid"],
+      emptyText: "ပယ်ဖျက်ထားသော ဘောင်ချာ မရှိပါ",
+      highlightRow: (_data, row) => {
+        row.getCell(5).font = {
+          name: "Pyidaungsu",
+          size: 11,
+          bold: true,
+          color: { argb: "FF9F1239" },
+        };
       },
     },
   );
